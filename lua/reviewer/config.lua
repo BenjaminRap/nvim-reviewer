@@ -60,7 +60,7 @@ M.defaults = {
     grade_open_answers = true, -- Claude grades open answers; false = you grade yourself
   },
   show_comments = true, -- Claude's comments above the code
-  comments = "inline", -- "inline" (boxes above the code) or "marker" (a ✦ in the sign column; keymaps.file.show_comment opens it)
+  comments = "inline", -- "inline" (comment boxes and full notes above the code) or "marker" (only signs; keymaps.file.show_comment opens them)
   key_hints = true, -- a bar at the bottom listing the keys of the current review buffer (like lazygit)
   -- What the key bar shows, per buffer (file, browser, quiz), by keymap option
   -- name ("mark_read" is the browser's [x] + :w). hide: leave out keys you
@@ -94,7 +94,7 @@ M.defaults = {
     removed_prefix = "- ", -- before each removed line shown in place
     comment = "✦", pending = "…",
     note = "✎", -- your notes
-    question = "?", issue = "!", -- your notes written "? ..." and "! ..."
+    question = "?", issue = "!", -- your notes ending with "?" and "!"
     next = "→", -- the next file to read (browser) and the reading path line (files)
   },
   -- Every key can be a string, a list of strings, or false to disable it.
@@ -105,14 +105,13 @@ M.defaults = {
       next_change = { "<Down>", "]c" }, prev_change = { "<Up>", "[c" },
       next_file = { "<Right>", "]f" }, prev_file = { "<Left>", "[f" },
       toggle_read = "<leader>rr",
-      read_next = "<leader>rn", -- mark read and open the next unread file
       ask = "<leader>ra", -- normal or visual mode
       explain = "<leader>re", -- Claude's comments on the file
       about = "<leader>ri",
       browse = "-", -- open the review browser on the file's folder (like oil's "-")
       toggle_split = "<leader>rs", -- inline changes / side by side
-      comments_style = "<leader>rc", -- Claude's comments as boxes or as markers
-      show_comment = "<leader>rh", -- Claude's comment of the code under the cursor; again: go into it
+      comments_style = "<leader>rc", -- Claude's comments and your notes as text or as signs
+      show_comment = "<leader>rh", -- Claude's comment and your notes on the code under the cursor; again: go into it
       note = "<leader>rm", -- your note on this line (visual: on the lines); on a note: edit it, empty deletes it
       note_done = "<leader>rd", -- the note under the cursor: done / not done
       help = "g?", -- every key, in a float

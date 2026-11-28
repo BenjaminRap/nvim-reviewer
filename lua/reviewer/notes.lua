@@ -1,27 +1,32 @@
 -- Your own notes on the lines of reviewed files, saved per review with the read
 -- marks (state.json: notes[review id] = { note, ... }). A note keeps the text of
 -- its first line, so it follows that line when the code above it moves.
--- Kinds: a note written "? ..." is a question, "! ..." an issue, anything else
--- a plain note. A note can be marked done; a question can get Claude's answer.
+-- Kinds: a note ending with "?" is a question, with "!" an issue (something to
+-- do), anything else (".") a plain note. A note can be marked done; a question
+-- can get Claude's answer.
 local core = require("reviewer.core")
 local state = require("reviewer.state")
 local ui = require("reviewer.ui")
 
 local M = {}
 
--- "? text" -> "question", "text"; "! text" -> "issue", "text"; else "note".
+-- "text?" -> "question"; "text!" -> "issue"; else "note". The text is kept as written.
 function M.parse(text)
-  local q = text:match("^%?%s+(.*)$")
-  if q then return "question", q end
-  local i = text:match("^!%s+(.*)$")
-  if i then return "issue", i end
+  text = vim.trim(text)
+  local last = text:sub(-1)
+  if last == "?" then return "question", text end
+  if last == "!" then return "issue", text end
   return "note", text
 end
 
--- The text shown in the note input: the kind's prefix, then the note.
-local function with_prefix(n)
-  local pre = ({ question = "? ", issue = "! " })[n.kind or "note"] or ""
-  return pre .. n.text
+local MARK = { question = "?", issue = "!" }
+
+-- The text shown in the note input. Notes written before the mark moved to the
+-- end get it back, so saving them keeps their kind.
+local function editable(n)
+  local mark = MARK[n.kind or "note"]
+  if mark and n.text:sub(-1) ~= mark then return n.text .. mark end
+  return n.text
 end
 
 function M.kind(n) return n.kind or "note" end
@@ -110,8 +115,8 @@ function M.edit_here(l1, l2)
   local where = ("%s:%d%s"):format(ctx.file.path, l1, l2 > l1 and ("-" .. l2) or "")
   ui.input({
     title = (existing and "Edit note · " or "Note · ") .. where .. (existing and " (empty: delete)" or "")
-      .. " · start with ? for a question, ! for an issue",
-    text = existing and with_prefix(existing) or nil,
+      .. " · end with ? for a question, ! for something to do, . for a note",
+    text = existing and editable(existing) or nil,
     allow_empty = existing ~= nil,
   }, function(text)
     local notes = list(core.project, ctx.step.id, true)
@@ -122,7 +127,7 @@ function M.edit_here(l1, l2)
           if text == "" then table.remove(notes, i)
           else
             -- a question whose text changed loses its old answer
-            if n.answer and (body ~= n.text or kind ~= "question") then n.answer, n.answered_at = nil, nil end
+            if n.answer and (body ~= editable(n) or kind ~= "question") then n.answer, n.answered_at = nil, nil end
             n.text, n.kind, n.at = body, kind, state.now()
           end
           break
@@ -153,16 +158,20 @@ function M.toggle_done_here()
   redraw(ctx)
 end
 
--- Claude's answers to your questions covering `line`, as texts for the hover float.
-function M.answers_at(ctx, lines, line)
+local TITLE = { note = "Your note", question = "Your question", issue = "To do" }
+
+-- Your notes covering `line`, with Claude's answers to your questions, for the
+-- float of the show_comment key: the texts, their first and last lines.
+function M.texts_at(ctx, lines, line)
   local out, first, last = {}, nil, nil
   for _, n in ipairs(M.of_file(ctx.file.path, ctx.step)) do
-    if n.answer and M.kind(n) == "question" then
-      local a, b = M.resolve(n, lines)
-      if line >= a and line <= b then
-        out[#out + 1] = "**Your question:** " .. n.text .. "\n\n" .. n.answer
-        first, last = math.min(first or a, a), math.max(last or b, b)
-      end
+    local a, b = M.resolve(n, lines)
+    if line >= a and line <= b then
+      local kind = M.kind(n)
+      local text = "**" .. TITLE[kind] .. (n.done and " (done)" or "") .. ":** " .. n.text
+      if n.answer and kind == "question" then text = text .. "\n\n**Claude:** " .. n.answer end
+      out[#out + 1] = text
+      first, last = math.min(first or a, a), math.max(last or b, b)
     end
   end
   return out, first, last

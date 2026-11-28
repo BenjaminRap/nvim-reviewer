@@ -46,6 +46,16 @@ describe("reviewed file", function()
     expect(#wins).equal(2, "windows")
     expect(vim.wo[wins[1]].diff and vim.wo[wins[2]].diff).truthy("diff mode")
     expect(marks().add).equal(0, "inline overlay off")
+    -- the arrows move between changes on the "before" side too, and the split key goes back
+    local file_win = vim.api.nvim_get_current_win()
+    local left = wins[1] == file_win and wins[2] or wins[1]
+    vim.api.nvim_set_current_win(left)
+    vim.api.nvim_win_set_cursor(left, { 1, 0 })
+    fx.press("<Down>")
+    expect(vim.api.nvim_win_get_cursor(left)[1]).equal(2, "next change on the left")
+    fx.press("<leader>rs")
+    expect(#vim.api.nvim_tabpage_list_wins(0)).equal(1, "windows")
+    vim.cmd("Review split")
     vim.cmd("Review split")
     expect(#vim.api.nvim_tabpage_list_wins(0)).equal(1, "windows")
     expect(marks().add).equal(3, "inline overlay back")
@@ -82,7 +92,7 @@ describe("reviewed file", function()
     local signs = vim.api.nvim_buf_get_extmarks(0, require("reviewer.render").ns, { line - 1, 0 }, { line - 1, -1 }, { details = true })
     local has_sign = false
     for _, m in ipairs(signs) do if vim.trim(m[4].sign_text or "") == "✦" then has_sign = true end end
-    expect(has_sign).equal(false, "no marker in the sign column (the line above the code is enough)")
+    expect(has_sign).equal(true, "a sign in the sign column")
     vim.api.nvim_win_set_cursor(0, { line, 0 })
     vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
     local function nfloats() return #vim.tbl_filter(function(w) return vim.api.nvim_win_get_config(w).relative ~= "" end, vim.api.nvim_tabpage_list_wins(0)) end
@@ -91,7 +101,16 @@ describe("reviewed file", function()
     local floats = vim.tbl_filter(function(w) return vim.api.nvim_win_get_config(w).relative ~= "" end, vim.api.nvim_tabpage_list_wins(0))
     expect(#floats).equal(1, "hover float")
     expect(table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(floats[1]), 0, -1, false))).contains("Why this line changed.")
+    local function preview()
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, require("reviewer.render").ns, 0, -1, { details = true })) do
+        for _, l in ipairs(m[4].virt_lines or {}) do
+          for _, c in ipairs(l) do if c[1]:find("Why this line changed.", 1, true) then return true end end
+        end
+      end
+      return false
+    end
     require("reviewer.render").close_hover()
+    expect(preview()).equal(false, "no preview of the comment in the file")
     config.options.comments = "inline"
     explain.get = get
   end)
@@ -137,7 +156,7 @@ describe("reviewed file", function()
     render.draw(buf)
   end)
 
-  it("shows the comment and the note on their own virtual line above the code", function()
+  it("shows a comment with markers as a sign only, without a line above the code", function()
     open("src/app.ts")
     local core, config, explain, render = require("reviewer.core"), require("reviewer.config"), require("reviewer.explain"), require("reviewer.render")
     local buf = vim.api.nvim_get_current_buf()
@@ -152,23 +171,19 @@ describe("reviewed file", function()
     local nlines = vim.api.nvim_buf_line_count(buf)
     render.draw(buf)
     expect(vim.api.nvim_buf_line_count(buf)).equal(nlines, "no real line added")
-    local found
+    local sign = false
     for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, render.ns, h.anchor - 1, h.anchor - 1, { details = true })) do
       local d = m[4]
       expect(d.virt_text_pos ~= "eol").truthy("nothing at the end of the line")
-      for i, l in ipairs(d.virt_lines or {}) do
-        for j, c in ipairs(l) do
-          if c[2] == "ReviewerCommentTitle" then
-            found = true
-            expect(d.virt_lines_above).truthy("above the code")
-            expect(i).equal(1, "above the removed lines")
-            expect(l[j + 1][1]).equal("What this does.")
-            expect(#d.virt_lines).equal(1 + #h.removed, "the removed lines below it")
-          end
+      if vim.trim(d.sign_text or "") == "✦" then sign = true end
+      for _, l in ipairs(d.virt_lines or {}) do
+        for _, c in ipairs(l) do
+          expect(c[2] ~= "ReviewerCommentTitle").truthy("no line above the code for the comment")
         end
       end
+      if d.virt_lines then expect(#d.virt_lines).equal(#h.removed, "only the removed lines") end
     end
-    expect(found).truthy("the comment's virtual line")
+    expect(sign).truthy("the comment's sign")
     explain.get = get
     render.draw(buf)
   end)
@@ -253,10 +268,14 @@ describe("reviewed file", function()
     expect(#vim.api.nvim_buf_get_lines(keybar.buf, 0, -1, false)).equal(1, "one line")
     expect(vim.api.nvim_win_get_config(keybar.win).focusable).falsy("not focusable")
     expect(require("reviewer.review").main_win() ~= keybar.win).truthy("files never open in the bar")
+    local columns = vim.o.columns
+    vim.o.columns = 200 -- room for every key of the bar
+    keybar.update()
+    text = table.concat(vim.api.nvim_buf_get_lines(keybar.buf, 0, -1, false), " ")
+    expect(text).contains("Side by side: ␣rs")
+    expect(text:find("Read + next", 1, true) == nil).truthy("no read-next key")
     -- key_bar hides keys you already know and adds others
     config.options.key_bar = { hide = { file = { "prev_change", "help" } }, show = { file = { "about" } } }
-    local columns = vim.o.columns
-    vim.o.columns = 200 -- room for the added key
     keybar.update()
     text = table.concat(vim.api.nvim_buf_get_lines(keybar.buf, 0, -1, false), " ")
     expect(text:find("Change:", 1, true)).equal(nil, "a pair is hidden by either name")

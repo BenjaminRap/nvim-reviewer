@@ -15,11 +15,12 @@ local ENTRIES = {
   file = {
     { "file", { "next_change", "prev_change" }, "Change", true },
     { "file", { "next_file", "prev_file" }, "File", true },
-    { "file", "toggle_read", "Read" }, { "file", "note_done", "Note done" }, { "file", "read_next", "Read + next", true },
+    { "file", "toggle_split", "Side by side", true },
+    { "file", "toggle_read", "Read" }, { "file", "note_done", "Note done" },
     { "file", "show_comment", "Comment", true }, { "file", "note", "Note", true }, { "file", "ask", "Ask Claude", true },
     { "file", "browse", "Files", true },
     { "file", "explain", "Write comments" }, { "file", "comments_style", "Boxes / markers" },
-    { "file", "about", "About the file" }, { "file", "toggle_split", "Side by side" },
+    { "file", "about", "About the file" },
     { "file", "help", "Keybindings", true },
   },
   browser = {
@@ -42,12 +43,12 @@ local LONG = {
   file = {
     next_change = "next / previous change", next_file = "next / previous file of the review",
     toggle_read = "toggle the read mark",
-    read_next = "mark read and open the next unread file", browse = "review browser on this folder",
+    browse = "review browser on this folder",
     ask = "ask Claude about the file (visual: about the lines)", explain = "write Claude's comments on this file",
-    comments_style = "Claude's comments as boxes / as markers (comment key to read one)",
-    show_comment = "Claude's comment of the code under the cursor (again: go into it, q to leave)", about = "summary, changes and commits of the file",
+    comments_style = "Claude's comments and your notes as text / as signs (comment key to read them)",
+    show_comment = "Claude's comment and your notes on the code under the cursor (again: go into it, q to leave)", about = "summary, changes and commits of the file",
     toggle_split = "inline changes / side by side", help = "this help",
-    note = "your note on this line (visual: on the lines); on a note: edit it, empty deletes it. Start it with ? for a question, ! for an issue",
+    note = "your note on this line (visual: on the lines); on a note: edit it, empty deletes it. End it with ? for a question, ! for something to do, . for a note",
     note_done = "the note under the cursor: done / not done",
   },
 }

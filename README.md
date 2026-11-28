@@ -9,7 +9,7 @@ Review the changes of a branch in Neovim, file by file, in your real editor (LSP
 - **Side by side, if you prefer.** `:Review split` (or `layout = "split"`) shows the version before the change next to the file, in Neovim's own diff mode.
 - **Claude's comments** above each change block, written once per file and saved.
 - **An oil-like browser.** Move through the changed files one folder at a time, like oil (`<CR>`, `-`, `_`), or see them all in reading order: Claude's reading path when the overview has one (architecture first, then each flow through the layers, then details and tests), otherwise database → shared → backend → frontend → tests. The next file to read is marked `→ next`, and so are the folders (or the reading-path stage) that hold it, and "mark read and go next" follows the same order. Read marks are text: tick `[ ]` → `[x]` with any edit, `:w` saves. Deleted and renamed files are listed too.
-- **Your own notes** on a line or selected lines, shown with a `✎` on a line of its own just above the line you wrote them on and listed in the quickfix list (`:Review notes`). Start a note with `? ` for a question or `! ` for an issue, and mark it done with `<leader>rd`. `:Review answer` has Claude answer all your open questions in one call, and `:Review export` turns your issues and open questions into Markdown to paste into the merge request.
+- **Your own notes** on a line or selected lines, shown in full just above the line you wrote them on (or as a sign only with `comments = "marker"`) and listed in the quickfix list (`:Review notes`). End a note with `?` for a question, `!` for something to do, or `.` (or anything else) for a plain note, and mark it done with `<leader>rd`. `<leader>rh` shows a note in full, with Claude's answer to a question. `:Review answer` has Claude answer all your open questions in one call, and `:Review export` turns your issues and open questions into Markdown to paste into the merge request.
 - **Conversations with Claude** about a file or selected lines. Claude runs in the reviewed checkout with read-only tools, so it can open any file of the repo. The answer opens in a chat window where `r` replies, to ask for details or a follow-up. Conversations are saved and can be continued later (`:Review asks`).
 - **Quizzes**, from the big picture down to single lines. Choice questions are graded locally; Claude grades open answers against a reference answer. Mistakes are saved and can be retried.
 - **Progress view.** Shows every review of the repository with files read and quiz results, your mistakes, and the questions you asked.
@@ -162,14 +162,13 @@ Every key can be changed or disabled (see [Options](#options)). The browser and 
 | `↓` / `↑` (or `]c` / `[c`) | Next / previous change |
 | `→` / `←` (or `]f` / `[f`) | Next / previous file of the review |
 | `<leader>rr` | Toggle read |
-| `<leader>rn` | Mark read and open the next unread file |
 | `<leader>ra` | Ask Claude (normal or visual) |
 | `<leader>re` | Write Claude's comments (asks before writing them again) |
 | `<leader>ri` | About the file: summary, what changed, commits |
 | `-` | Open the browser on the file's folder |
 | `<leader>rs` | Inline changes / side by side |
-| `<leader>rc` | Claude's comments as boxes / as markers (`<leader>rh` opens one) |
-| `<leader>rh` | Claude's comment of the code under the cursor; press again to go into it (`q` or `<Esc>` to leave) |
+| `<leader>rc` | Claude's comments and your notes as text / as signs only (`<leader>rh` opens them) |
+| `<leader>rh` | Claude's comment and your notes on the code under the cursor, in a float; press again to go into it (`q` or `<Esc>` to leave) |
 | `<leader>rm` | Your note on this line (visual: on the selected lines); on a note, edit it; saving it empty deletes it |
 | `g?` | Every key, in a float |
 
@@ -241,7 +240,7 @@ require("reviewer").setup({
     grade_open_answers = true,  -- false: you grade open answers yourself
   },
   show_comments = true,         -- Claude's comments above the code
-  comments = "inline",          -- or "marker": one line above the code, <leader>rh opens the comment
+  comments = "inline",          -- or "marker": only a sign for comments and notes, <leader>rh opens them
   key_hints = true,             -- the key bar at the bottom
   key_bar = { hide = {}, show = {} }, -- per buffer: { browser = { "open", "parent" } }
   inline_changes = true,        -- changed words drawn stronger inside a changed line
@@ -272,7 +271,7 @@ require("reviewer").setup({
   keymaps = {
     -- a string, a list of strings, or false to disable; only what you set changes
     file = { next_change = { "<Down>", "]c" }, prev_change = { "<Up>", "[c" }, next_file = { "<Right>", "]f" }, prev_file = { "<Left>", "[f" },
-             toggle_read = "<leader>rr", read_next = "<leader>rn",
+             toggle_read = "<leader>rr",
              ask = "<leader>ra", explain = "<leader>re", about = "<leader>ri", browse = "-",
              toggle_split = "<leader>rs", comments_style = "<leader>rc",
              show_comment = "<leader>rh", note = "<leader>rm", note_done = "<leader>rd", help = "g?" },

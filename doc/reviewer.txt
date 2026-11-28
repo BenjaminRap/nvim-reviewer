@@ -133,26 +133,31 @@ your working copy. |:Review-edit| unlocks the current file if you need to.
                                                             *reviewer-split*
 Side by side: |:Review-split| (`<leader>rs`) shows the version before the
 change on the left and the file on the right, in Neovim's diff mode
-(|diff-mode|); the inline overlay is off meanwhile. `→` moves both sides to
-the next file. |reviewer-option-layout| makes it the default.
+(|diff-mode|); the inline overlay is off meanwhile. `↓`/`↑` move between
+changes on either side, `→` moves both sides to the next file, and
+`<leader>rs` (in the key bar) goes back from either side. |reviewer-option-layout| makes it the default.
 
                                                             *reviewer-notes*
 Your notes: `<leader>rm` (|:Review-note|) writes a note on the cursor line,
 or on the selected lines in visual mode. A note stays on the line it was
-written on, even inside a big changed block. Its text shows after a `✎` on a
-virtual line just above that line. On a line with a note, the same
+written on, even inside a big changed block. With inline comments
+(|reviewer-option-comments|), it shows in full after a `✎` on virtual lines
+just above that line; with markers, only a sign shows (`✎`, `?`, `!`, or `✓`
+once done) and `<leader>rh` opens it. On a line with a note, the same
 key edits it; saving it empty deletes it. Notes are saved per review, like
 read marks, with the text of their first line, so they follow that line when
 the code above it moves. |:Review-notes| (`gN` in the browser) puts every
 note of the review in the quickfix list, and the browser shows `✎` after
 files that have notes.
 
-A note written `? ...` is a question (shown with `?`), `! ...` an issue
-(shown with `!`); edit the prefix to change the kind. `<leader>rd` marks the
+A note ending with `?` is a question (shown with `?`), with `!` something to
+do (an issue, shown with `!`), and with `.` or anything else a plain note;
+edit the last character to change the kind. `<leader>rd` marks the
 note under the cursor done (shown dimmed with `✓`). |:Review-notes| `open`
 lists only the open questions and issues. |:Review-answer| has Claude
-answer every open question in one call; `<leader>rh` on a question's lines
-shows its answer. |:Review-export| puts the issues and open questions in a
+answer every open question in one call. `<leader>rh` on a note's lines shows
+it in a float, with Claude's answer to a question, next to Claude's comment
+of that code. |:Review-export| puts the issues and open questions in a
 Markdown buffer, to copy into the merge request yourself.
 
 Keys in reviewed files: |reviewer-keys-file|. `↓`/`↑` (or `]c`/`[c`) move between changes,
@@ -409,8 +414,9 @@ show_comments                                *reviewer-option-show_comments*
     Show Claude's comments above the code. Default: `true`.
 
 comments                                          *reviewer-option-comments*
-    `"inline"`: comment boxes above the code. `"marker"`: the start of the
-    comment on one virtual line above the code; `<leader>rh` opens the whole comment
+    `"inline"`: comment boxes above the code, and your notes in full above
+    their line. `"marker"`: only a sign (`✦` for a comment, `✎` `?` `!` `✓`
+    for a note), no text in the file; `<leader>rh` opens the comment and notes
     in a float, which closes as soon as the cursor moves. `<leader>rc` switches, `<leader>rh` works in either
     mode. `"hover"` is an older name of `"marker"`. Default: `"inline"`.
 
@@ -553,14 +559,13 @@ In reviewed files (`keymaps.file`), buffer-local      *reviewer-keys-file*
   `↓` `↑` `]c` `[c`  next / previous change              `next_change` ...
   `→` `←` `]f` `[f`  next / previous file                `next_file` ...
   `<leader>rr`     toggle read                         `toggle_read`
-  `<leader>rn`     mark read, open next unread         `read_next`
   `<leader>ra`     ask Claude (normal or visual)       `ask`
   `<leader>re`     Claude's comments on the file       `explain`
   `<leader>ri`     about the file                      `about`
   `-`              browser on the file's folder        `browse`
   `<leader>rs`     inline / side by side               `toggle_split`
-  `<leader>rc`     comments as boxes / markers         `comments_style`
-  `<leader>rh`     comment here; again: go into it     `show_comment`
+  `<leader>rc`     comments, notes as text / signs     `comments_style`
+  `<leader>rh`     comment, notes here; again: go in   `show_comment`
   `<leader>rm`     your note here (visual: the lines)  `note`
   `g?`             every key, in a float               `help`
 

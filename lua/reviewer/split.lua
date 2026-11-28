@@ -29,6 +29,18 @@ local function old_buffer(ctx)
   vim.bo[buf].bufhidden = "wipe"
   vim.bo[buf].readonly = true
   vim.bo[buf].filetype = vim.filetype.match({ filename = path }) or ""
+  -- the change keys work on this side too, with Neovim's diff jumps
+  local keys = require("reviewer.keys")
+  local km = keys.opts("file")
+  local function jump(motion)
+    return function()
+      pcall(vim.cmd, "normal! " .. motion)
+      vim.cmd("normal! zz")
+    end
+  end
+  keys.map(buf, "n", km.next_change, jump("]c"), "next change")
+  keys.map(buf, "n", km.prev_change, jump("[c"), "previous change")
+  keys.map(buf, "n", km.toggle_split, function() M.toggle() end, "inline changes / side by side")
   return buf
 end
 

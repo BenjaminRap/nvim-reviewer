@@ -176,8 +176,8 @@ function M.draw(buf)
   local function row(l) return math.max(0, math.min(nlines - 1, (l or 1) - 1)) end
   local top_fill = 0
 
-  -- One virtual line above a line of code (not a real line: no number, the
-  -- cursor skips it), indented like the code and cut to the window's width.
+  -- Virtual lines above a line of code (not real lines: no number, the cursor
+  -- skips them), indented like the code and wrapped to the window's width.
   -- Kept per row and placed at the end, on top of the removed lines of that
   -- row: Neovim does not draw the virtual lines of one row in the order they
   -- are placed, so they go in the same extmark.
@@ -193,11 +193,13 @@ function M.draw(buf)
     local indent = vim.fn.strdisplaywidth(code:match("^%s*"):gsub("\t", string.rep(" ", ts)))
     indent = math.min(indent, math.floor(textw / 2))
     local head = string.rep(" ", indent) .. mark .. " "
-    local room = math.max(10, textw - vim.fn.strdisplaywidth(head) - vim.fn.strdisplaywidth(suffix))
-    local first = text:gsub("%s+", " ")
-    if vim.fn.strdisplaywidth(first) > room then first = vim.fn.strcharpart(first, 0, room - 1) .. "…" end
+    local blank = string.rep(" ", vim.fn.strdisplaywidth(head))
+    local room = math.max(10, textw - vim.fn.strdisplaywidth(head))
+    local wrapped = ui.wrap(text .. suffix, room)
     above_lines[r] = above_lines[r] or {}
-    table.insert(above_lines[r], { { head, mark_hl }, { first .. suffix, hl } })
+    for i, l in ipairs(wrapped) do
+      table.insert(above_lines[r], { { i == 1 and head or blank, mark_hl }, { l, hl } })
+    end
   end
 
   -- Where this file is in Claude's reading path, on a line above line 1.
@@ -277,7 +279,7 @@ function M.draw(buf)
         sp.first, sp.last = math.min(sp.first, a.first), math.max(sp.last, a.last)
         vim.list_extend(sp.texts, a.texts)
         if config.options.comments == "marker" then
-          -- a marker in the sign column and at the end of the line; the show_comment key opens it
+          -- a sign only; the show_comment key opens it
           local texts = ctx.comment_at[a.line] or {}
           vim.list_extend(texts, a.texts)
           ctx.comment_at[a.line] = texts
@@ -287,16 +289,19 @@ function M.draw(buf)
           vim.api.nvim_buf_set_extmark(buf, M.ns, row(a.line), 0, { virt_lines = vl, virt_lines_above = a.above, priority = 20 })
         end
       end
-      for line, texts in pairs(ctx.comment_at) do
-        local more = #texts > 1 and (" (+" .. (#texts - 1) .. ")") or ""
-        -- the start of the comment on its own virtual line above the code
-        above(row(line), sym("comment"), "ReviewerCommentTitle", texts[1] or "", more, "ReviewerDim")
+      for line in pairs(ctx.comment_at) do
+        -- only a sign: the show_comment key opens the comment. It wins over the
+        -- "+" of an added line when the sign column has room for one sign only.
+        vim.api.nvim_buf_set_extmark(buf, M.ns, row(line), 0, {
+          sign_text = sym("comment"), sign_hl_group = "ReviewerCommentTitle", priority = 30,
+        })
       end
     end
   end
 
-  -- Your notes, on their own virtual line above the line they were written on
-  -- (the first line of a note about selected lines).
+  -- Your notes, on the line they were written on (the first line of a note
+  -- about selected lines): in full above it with inline comments, as a sign
+  -- with markers (the show_comment key opens them).
   local notes = require("reviewer.notes")
   local blines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   for _, n in ipairs(notes.of_file(ctx.file.path, ctx.step)) do
@@ -304,9 +309,13 @@ function M.draw(buf)
     local kind = notes.kind(n)
     local mark = n.done and "✓" or sym(kind == "note" and "note" or kind)
     local hl = n.done and "ReviewerDim" or ({ note = "ReviewerNote", question = "ReviewerPartial", issue = "ReviewerBad" })[kind]
-    local extra = (b > a and (" (" .. a .. "-" .. b .. ")") or "")
-      .. (n.answer and ("  · answered: " .. require("reviewer.keys").label(config.options.keymaps.file.show_comment)) or "")
-    above(row(a), mark, hl, n.text, extra, hl)
+    if config.options.comments == "marker" then
+      vim.api.nvim_buf_set_extmark(buf, M.ns, row(a), 0, { sign_text = mark, sign_hl_group = hl, priority = 40 })
+    else
+      local extra = (b > a and (" (" .. a .. "-" .. b .. ")") or "")
+        .. (n.answer and ("  · answered: " .. require("reviewer.keys").label(config.options.keymaps.file.show_comment)) or "")
+      above(row(a), mark, hl, n.text, extra, hl)
+    end
   end
 
   local split = require("reviewer.split").active()
@@ -394,8 +403,9 @@ function M.draw(buf)
   end
 end
 
--- Claude's comment of the code under the cursor, in a float, opened by the
--- show_comment key (never on its own). It closes as soon as the cursor moves.
+-- Claude's comment and your notes on the code under the cursor, in a float,
+-- opened by the show_comment key (never on its own). It closes as soon as the
+-- cursor moves.
 local hover = { win = nil, key = nil, entering = false, pos = nil }
 
 -- The comment about this line: the narrowest one whose lines contain it.
@@ -453,12 +463,14 @@ function M.hover(buf)
   local ctx = require("reviewer.core").buffers[buf]
   local win = vim.api.nvim_get_current_win()
   local line = vim.api.nvim_win_get_cursor(win)[1]
-  local sp = config.options.show_comments and M.comment_spot(ctx, line) or nil
-  -- Claude's answers to your questions on this line join the comment
-  local answers, a1, a2 = require("reviewer.notes").answers_at(ctx, vim.api.nvim_buf_get_lines(buf, 0, -1, false), line)
-  if #answers > 0 then
-    sp = sp and vim.tbl_extend("force", {}, sp, { texts = vim.list_extend(vim.deepcopy(sp.texts), answers) })
-      or { line = a1, first = a1, last = a2, texts = answers }
+  local comment = config.options.show_comments and M.comment_spot(ctx, line) or nil
+  local sp = comment
+  -- your notes on this line (with Claude's answers) join the comment
+  local texts, a1, a2 = require("reviewer.notes").texts_at(ctx, vim.api.nvim_buf_get_lines(buf, 0, -1, false), line)
+  if #texts > 0 then
+    sp = sp and vim.tbl_extend("force", {}, sp, { texts = vim.list_extend(vim.deepcopy(sp.texts), texts),
+      first = math.min(sp.first, a1), last = math.max(sp.last, a2) })
+      or { line = a1, first = a1, last = a2, texts = texts }
   end
   local key = sp and spot_key(buf, win, sp)
   if key and hover.key == key and hover.win and vim.api.nvim_win_is_valid(hover.win) then return true end
@@ -476,11 +488,13 @@ function M.hover(buf)
   vim.bo[fb].bufhidden = "wipe"
   vim.bo[fb].modifiable = false
   local pos = placement(buf, win, sp, line, #lines)
+  local title = comment and (sym("comment") .. " Claude" .. (#texts > 0 and (" · " .. sym("note") .. " your notes") or ""))
+    or (sym("note") .. " Your notes")
   local ok, w = pcall(vim.api.nvim_open_win, fb, false, {
     relative = "win", win = win, bufpos = pos.bufpos, row = pos.row, col = 0,
     anchor = pos.anchor, width = width, height = math.max(1, pos.height),
     style = "minimal", border = config.options.float.border or "rounded", focusable = true, zindex = 45,
-    title = " " .. sym("comment") .. " Claude ", title_pos = "left", noautocmd = true,
+    title = " " .. title .. " ", title_pos = "left", noautocmd = true,
   })
   if not ok then return false end
   vim.wo[w].wrap = true
@@ -497,7 +511,7 @@ end
 -- <Esc> there goes back.
 function M.show_comment(buf)
   if not (hover.win and vim.api.nvim_win_is_valid(hover.win)) then
-    if not M.hover(buf) then ui.notify("no comment or answer from Claude on this line") end
+    if not M.hover(buf) then ui.notify("no comment or note on this line") end
     return
   end
   local from, w = vim.api.nvim_get_current_win(), hover.win
