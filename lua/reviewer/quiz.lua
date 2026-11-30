@@ -139,7 +139,7 @@ local function render()
       add("**Your answer:**")
       addw(s.text)
     else
-      add("_Press `i` to write your answer._")
+      add("_Press `i` to write your answer, or answer `skip` to go to the next question._")
     end
   else
     local answer = {}
@@ -324,9 +324,10 @@ end
 function M.answer()
   local _, q = cur()
   if not q or q.type ~= "open" or M.s.result then return end
-  ui.input({ title = "Your answer", text = M.s.text, height = 14 }, function(text)
-    M.s.text = text
+  ui.input({ title = "Your answer (skip: next question)", text = M.s.text, height = 14 }, function(text)
     if M.win and vim.api.nvim_win_is_valid(M.win) then vim.api.nvim_set_current_win(M.win) end
+    if text == "skip" then return M.go(1) end
+    M.s.text = text
     M.submit(false)
   end)
 end

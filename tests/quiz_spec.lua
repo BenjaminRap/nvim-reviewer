@@ -33,4 +33,24 @@ describe("quiz", function()
     expect(state.get(core.project).attempts["x-q2"].last.verdict).equal("partial")
     quiz.close()
   end)
+
+  it("skips an open question answered skip without asking Claude", function()
+    local core, quiz, state, ui, claude = require("reviewer.core"), require("reviewer.quiz"), require("reviewer.state"), require("reviewer.ui"), require("reviewer.claude")
+    local id = core.step.id
+    vim.fn.writefile({ vim.json.encode({ id = id, title = "t", ref = "origin/feature", questions = {
+      { id = "s-q1", level = 1, type = "open", prompt = "why?", reference = "because", refs = {} },
+      { id = "s-q2", level = 1, type = "open", prompt = "how?", reference = "like this", refs = {} },
+    } }) }, core.quiz_file(id))
+    quiz.reload()
+    local input, run, called = ui.input, claude.run, false
+    ui.input = function(_, cb) cb("skip") end
+    claude.run = function() called = true end
+    quiz.open_question(id, "s-q1")
+    quiz.answer()
+    ui.input, claude.run = input, run
+    expect(called).equal(false, "Claude called")
+    expect(state.get(core.project).attempts["s-q1"]).equal(nil, "attempt saved")
+    expect(quiz.s.items[quiz.s.pos].id).equal("s-q2")
+    quiz.close()
+  end)
 end)
