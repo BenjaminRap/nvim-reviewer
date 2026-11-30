@@ -65,16 +65,19 @@ end
 
 -- Multi-line input. <C-s> (normal or insert) or <CR> in normal mode submits; q / <Esc> cancels.
 -- opts.allow_empty: an empty text is submitted too (to delete what it edits).
+M.input_bufs = {}
 function M.input(opts, on_submit)
   local buf, win = M.float({
     title = opts.title, filetype = opts.filetype or "markdown",
     width = opts.width or math.min(100, math.floor(vim.o.columns * 0.7)), height = opts.height or 12,
     footer = (function()
       local keys, k = require("reviewer.keys"), require("reviewer.keys").opts("input")
-      return ("%s or %s save · %s cancel"):format(keys.label(k.submit), keys.label(k.submit_normal), keys.label(k.cancel))
+      return ("%s save · normal mode: %s save, %s cancel"):format(keys.label(k.submit), keys.label(k.submit_normal), (keys.labels(k.cancel):gsub(" ", "/")))
     end)(),
   })
   vim.bo[buf].buftype = "nofile"
+  M.input_bufs[buf] = true
+  vim.api.nvim_create_autocmd("BufWipeout", { buffer = buf, once = true, callback = function() M.input_bufs[buf] = nil end })
   if opts.header then
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, opts.header)
   end

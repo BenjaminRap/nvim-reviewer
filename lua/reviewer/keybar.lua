@@ -37,6 +37,10 @@ local ENTRIES = {
     { "quiz", "hint", "Hint", true }, { "quiz", "explain", "Ask why" }, { "quiz", "refs", "Open code" },
     { "quiz", "retry", "Retry" }, { "quiz", "overview", "Results" }, { "quiz", "close", "Close", true },
   },
+  input = {
+    { "input", "submit", "Save", true }, { "input", "submit_normal", "Save (normal mode)", true },
+    { "input", "cancel", "Cancel (normal mode)", true },
+  },
 }
 
 local LONG = {
@@ -105,6 +109,7 @@ local function kind_of(buf)
   if require("reviewer.core").buffers[buf] then return "file" end
   if require("reviewer.browser").is_browser(buf) then return "browser" end
   if require("reviewer.quiz").buf == buf then return "quiz" end
+  if require("reviewer.ui").input_bufs[buf] then return "input" end
 end
 
 -- One line, like lazygit's: "Label: key | Label: key". Entries that do not fit
