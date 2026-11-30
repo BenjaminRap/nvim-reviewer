@@ -561,8 +561,9 @@ keymaps                                            *reviewer-option-keymaps*
 ==============================================================================
 10. KEYS                                                        *reviewer-keys*
 
-The browser and quiz defaults leave the keys that move the cursor or search
-alone, so you move in them as in any buffer.
+The browser defaults leave the keys that move the cursor or search alone, so
+you move in it as in any buffer. The quiz keeps most of them too, but `a`-`f`
+and `?` pick its answers.
 
 In reviewed files (`keymaps.file`), buffer-local      *reviewer-keys-file*
   `↓` `↑` `]c` `[c`  next / previous change              `next_change` ...
@@ -603,10 +604,9 @@ In the browser (`keymaps.browser`)                 *reviewer-keys-browser*
 
 In a quiz (`keymaps.quiz`)                            *reviewer-keys-quiz*
   `a`-`f`            pick a choice                       `choices`
-  <Space>        toggle the choice under the cursor  `toggle_choice`
   <CR>           check, then next question           `check`
   `i`              write an open answer                `answer`
-  `d`              don't know                          `dont_know`
+  `?`              pick "I don't know"                 `dont_know`
   `J` `K`            next / previous question            `next` `prev`
   `r`              try again                           `retry`
   `gh`             hint                                `hint`

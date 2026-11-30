@@ -134,10 +134,10 @@ M.defaults = {
     },
     quiz = {
       choices = "abcdef", -- one key per choice; "" to use only toggle_choice
-      toggle_choice = "<Space>", -- toggle the choice under the cursor
+      toggle_choice = false, -- toggle the choice under the cursor (off by default)
       check = "<CR>", -- check the answer, or go to the next question once checked
       answer = "i", -- write an open answer
-      dont_know = "d",
+      dont_know = "?", -- the "I don't know" line under the choices, checked like a choice
       next = "J", prev = "K",
       retry = "r",
       hint = "gh", explain = "x",

@@ -158,6 +158,13 @@ local function render()
       end
     end
   end
+  local dk = KL("dont_know")
+  if dk ~= "" then
+    if q.type == "open" then add("") end
+    add(("[%s] %s. I don't know"):format(s.dont_know and "x" or " ", dk))
+    M.choice_at[#lines] = 0
+    if r and s.dont_know then marks[#marks + 1] = { #lines, "ReviewerDelete" } end
+  end
   add("")
   if s.busy then
     add("_Claude is grading your answer…_")
@@ -193,9 +200,9 @@ local function render()
     local ck = keys.opts("quiz").choices
     parts = {
       q.type == "open" and part("answer", "answer") or ((ck and ck ~= "") and (ck:sub(1, 1) .. "-" .. ck:sub(-1) .. " pick") or nil),
-      q.type ~= "open" and part("toggle_choice", "toggle choice under cursor") or nil,
-      q.type ~= "open" and part("check", "check") or nil,
-      part("dont_know", "don't know"), part("hint", "hint"), part("next", "skip"), part("prev", "back"), part("close", "close"),
+      part("toggle_choice", "toggle choice under cursor"),
+      (q.type ~= "open" or s.dont_know) and part("check", "check") or nil,
+      part("hint", "hint"), part("next", "skip"), part("prev", "back"), part("close", "close"),
     }
   end
   local footer = table.concat(vim.tbl_filter(function(x) return x end, parts), " · ")
@@ -288,11 +295,11 @@ local function grade_open(it, q, text)
   end)
 end
 
-function M.submit(dont_know)
+function M.submit()
   local s = M.s
   local it, q = cur()
   if not q or s.result or s.busy then return end
-  if dont_know then
+  if s.dont_know then
     s.result = { score = 0, verdict = "wrong", feedback = "" }
     save_attempt(it, q, q.type == "open" and "" or {}, s.result)
     return render()
@@ -305,7 +312,7 @@ function M.submit(dont_know)
     end
     return grade_open(it, q, s.text)
   end
-  if next(s.sel) == nil then return ui.notify("pick an answer first (a-f)") end
+  if next(s.sel) == nil then return ui.notify("pick an answer first, or ? if you don't know") end
   local r, picked = score_choices(q, s.sel)
   s.result = r
   save_attempt(it, q, picked, r)
@@ -327,14 +334,14 @@ function M.answer()
   ui.input({ title = "Your answer (skip: next question)", text = M.s.text, height = 14 }, function(text)
     if M.win and vim.api.nvim_win_is_valid(M.win) then vim.api.nvim_set_current_win(M.win) end
     if text == "skip" then return M.go(1) end
-    M.s.text = text
-    M.submit(false)
+    M.s.text, M.s.dont_know = text, false
+    M.submit()
   end)
 end
 
 --------------------------------------------------------------------------- navigation
 local function reset()
-  M.s.sel, M.s.text, M.s.result, M.s.busy = {}, "", nil, false
+  M.s.sel, M.s.text, M.s.result, M.s.busy, M.s.dont_know = {}, "", nil, false, false
 end
 
 function M.go(delta)
@@ -343,10 +350,19 @@ function M.go(delta)
   render()
 end
 
+-- i = 0: the "I don't know" line, which clears the choices (and they clear it).
 function M.toggle_choice(i)
   local _, q = cur()
-  if not q or not q.choices or M.s.result or i > #q.choices then return end
-  if q.type == "multi" then M.s.sel[i] = (not M.s.sel[i]) or nil else M.s.sel = { [i] = true } end
+  local s = M.s
+  if not q or s.result or s.busy then return end
+  if i == 0 then
+    s.dont_know = not s.dont_know
+    if s.dont_know then s.sel, s.text = {}, "" end
+    return render()
+  end
+  if not q.choices or i > #q.choices then return end
+  s.dont_know = false
+  if q.type == "multi" then s.sel[i] = (not s.sel[i]) or nil else s.sel = { [i] = true } end
   render()
 end
 
@@ -457,10 +473,10 @@ local function show()
     local i = M.choice_at and M.choice_at[vim.api.nvim_win_get_cursor(0)[1]]
     if i then M.toggle_choice(i) end
   end, "toggle the choice under the cursor")
-  map(k.check, function() if M.s.result and not M.s.result.self_grade then M.go(1) else M.submit(false) end end, "check / next")
+  map(k.check, function() if M.s.result and not M.s.result.self_grade then M.go(1) else M.submit() end end, "check / next")
   map(k.next, function() M.go(1) end, "next question")
   map(k.prev, function() M.go(-1) end, "previous question")
-  map(k.dont_know, function() M.submit(true) end, "don't know")
+  map(k.dont_know, function() M.toggle_choice(0) end, "pick \"I don't know\"")
   map(k.answer, function() M.answer() end, "write an answer")
   map(k.retry, function() reset() ; render() end, "retry")
   map(k.hint, function() M.ask("hint") end, "hint")

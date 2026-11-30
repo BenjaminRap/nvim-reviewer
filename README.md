@@ -155,7 +155,7 @@ Without preparation, you can comment files one at a time (`gC` in the browser, `
 
 ## Keys
 
-Every key can be changed or disabled (see [Options](#options)). The browser and quiz defaults leave the keys that move the cursor or search alone (`j` `k` `w` `b` `e` `f` `t` `n` `N` `gg` `G` `/` `?`), so you move in them as in any buffer.
+Every key can be changed or disabled (see [Options](#options)). The browser defaults leave the keys that move the cursor or search alone (`j` `k` `w` `b` `e` `f` `t` `n` `N` `gg` `G` `/` `?`), so you move in it as in any buffer. The quiz keeps most of them too, but `a`–`f` and `?` pick its answers.
 
 **In a reviewed file** (buffer-local, `keymaps.file`):
 
@@ -200,7 +200,7 @@ Every key can be changed or disabled (see [Options](#options)). The browser and 
 
 In a reviewed file, `-` (`keymaps.file.browse`) opens the browser on the file's folder with the cursor on it, like oil.
 
-**In a quiz** (`keymaps.quiz`): `a`–`f` pick a choice, or `<Space>` on a choice line; `<CR>` check, then next; `i` write an open answer; `d` don't know; `gh` hint; `x` ask Claude why; `1`–`4` open the code a question refers to; `J` / `K` next / previous; `r` retry; `o` results by level; `+` `~` `-` grade yourself when Claude cannot; `q` close (`:Review quiz` resumes).
+**In a quiz** (`keymaps.quiz`): `a`–`f` pick a choice; `?` pick "I don't know" (the last line of the choices, open questions too); `<CR>` check, then next; `i` write an open answer; `gh` hint; `x` ask Claude why; `1`–`4` open the code a question refers to; `J` / `K` next / previous; `r` retry; `o` results by level; `+` `~` `-` grade yourself when Claude cannot; `q` close (`:Review quiz` resumes).
 
 **In floats** (`keymaps.float`, `keymaps.input`, `keymaps.progress`): `q` or `<Esc>` closes. In an input box, `<C-s>` (or `<CR>` in normal mode) saves and `q` / `<Esc>` cancels.
 
@@ -283,8 +283,8 @@ require("reviewer").setup({
                 explain = "gC", explain_folder = "gF", about = "gK",
                 prepare = "gA", stop = "gS", overview = "gO", quiz = "gQ",
                 progress = "gL", new_review = "gB", notes = "gN", close = "<C-c>", help = "g?" },
-    quiz = { choices = "abcdef", toggle_choice = "<Space>", check = "<CR>", answer = "i",
-             dont_know = "d", next = "J", prev = "K", retry = "r", hint = "gh", explain = "x",
+    quiz = { choices = "abcdef", toggle_choice = false, check = "<CR>", answer = "i",
+             dont_know = "?", next = "J", prev = "K", retry = "r", hint = "gh", explain = "x",
              overview = "o", refs = { "1", "2", "3", "4" },
              self_correct = "+", self_partial = "~", self_wrong = "-", close = { "q", "<Esc>" } },
     progress = { open = "<CR>", retry_mistakes = "m", asks = "A" },
@@ -320,13 +320,13 @@ Values are aliases accepted by `claude --model` (`opus`, `sonnet`, `haiku`) or f
 - **One model for everything:** set `claude.model` without `models`.
 - **If a model is busy or not on your plan,** `fallback_model` is used instead.
 
-For example, to open the browser from reviewed files with `<leader>e` (like an `:Oil` mapping) and pick quiz choices only with `<Space>`:
+For example, to open the browser from reviewed files with `<leader>e` (like an `:Oil` mapping) and pick quiz choices with `<Tab>` on the choice line instead of `a`–`f`:
 
 ```lua
 opts = {
   keymaps = {
     file = { browse = "<leader>e" },
-    quiz = { choices = "" }, -- pick with <Space> on the choice line instead
+    quiz = { choices = "", toggle_choice = "<Tab>" },
   },
 }
 ```

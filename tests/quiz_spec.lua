@@ -34,6 +34,32 @@ describe("quiz", function()
     quiz.close()
   end)
 
+  it("picks choice d with d, and gives up only through the I don't know line", function()
+    fx.review()
+    local core, quiz, state = require("reviewer.core"), require("reviewer.quiz"), require("reviewer.state")
+    local id = core.step.id
+    vim.fn.writefile({ vim.json.encode({ id = id, title = "t", ref = "origin/feature", questions = {
+      { id = "d-q1", level = 1, type = "single", prompt = "four", choices = { "a", "b", "c", "d" }, answer = { 3 }, refs = {} },
+      { id = "d-q2", level = 1, type = "open", prompt = "why?", reference = "because", refs = {} },
+    } }) }, core.quiz_file(id))
+    quiz.reload()
+    quiz.open_question(id, "d-q1")
+    expect(vim.fn.maparg(" ", "n", false, true)).equal({}, "<Space> mapped")
+    fx.press("d")
+    expect(quiz.s.sel).equal({ [4] = true }, "picked")
+    expect(state.get(core.project).attempts["d-q1"]).equal(nil, "given up on d")
+    fx.press("?")
+    expect(quiz.s.sel).equal({}, "choices cleared")
+    fx.cursor_on("[x] ?. I don't know")
+    fx.press("<CR>")
+    expect(state.get(core.project).attempts["d-q1"].last.verdict).equal("wrong")
+    fx.press("<CR>")
+    fx.press("?")
+    fx.press("<CR>")
+    expect(state.get(core.project).attempts["d-q2"].last.verdict).equal("wrong")
+    quiz.close()
+  end)
+
   it("skips an open question answered skip without asking Claude", function()
     local core, quiz, state, ui, claude = require("reviewer.core"), require("reviewer.quiz"), require("reviewer.state"), require("reviewer.ui"), require("reviewer.claude")
     local id = core.step.id
