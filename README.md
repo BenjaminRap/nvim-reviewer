@@ -63,7 +63,7 @@ Branch names complete with `<Tab>`.
 
 Branch names are read on the remote: `feature` means `origin/feature` when it exists, so you review what was pushed. A name that exists only locally is used as is, and `refs/heads/feature` forces your local branch. Run `:Review fetch` to get the latest commits.
 
-The changes are taken from the point where `feature` left `main` (like a pull request), so new commits on `main` don't show up in the review. A review keeps working after `feature` is merged into `main`: the base before the merge is found from the merge commit, or, after a fast-forward, the one saved the last time you opened the review is used. If neither is known, review it from the commit `main` was at before the merge: `:Review <commit> feature`.
+The changes are taken from the point where `feature` left `main` (like a pull request), so new commits on `main` don't show up in the review. A review keeps working after `feature` is merged into `main`: the base before the merge is found from the merge commit, or, after a fast-forward, the one saved the last time you opened the review is used. If the branch is deleted afterwards, the commit it was at is used too. If neither is known, review it from the commit `main` was at before the merge: `:Review <commit> feature`.
 
 ### Where the files come from
 

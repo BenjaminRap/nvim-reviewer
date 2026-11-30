@@ -60,6 +60,8 @@ working after `feature` is merged into `main`: the base before the merge is
 found from the merge commit, or, after a fast-forward, the one saved the last
 time you opened the review is used. If neither is known, review it from the
 commit `main` was at before the merge: `:Review <commit> feature`.
+If a branch is deleted afterwards, the commit it was at the last time you
+opened the review is used.
 
 A review is identified by its two branches, `main..feature`. Read marks,
 Claude's comments, quiz answers and questions are saved per review, so you

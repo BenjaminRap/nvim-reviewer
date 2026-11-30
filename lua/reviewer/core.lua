@@ -44,10 +44,13 @@ end
 -- Review object from a pair of names ("main", "feature") or an id ("main..feature").
 function M.review(repo, base, head)
   if head == nil and base and base:find("%.%.") then base, head = base:match("^(.-)%.%.(.*)$") end
-  local base_ref, head_ref = M.resolve(repo, base), M.resolve(repo, head)
+  local id = tostring(base) .. ".." .. tostring(head)
+  -- a branch deleted since (often after its merge): the commit saved last time
+  local saved = (state.get(repo).reviews or {})[id] or {}
+  local function ref(name, commit) return M.resolve(repo, name) or (commit and git.rev(repo, commit) and commit) end
+  local base_ref, head_ref = ref(base, saved.base_commit), ref(head, saved.head_commit)
   if not base_ref then return nil, "unknown branch '" .. tostring(base) .. "' (run :Review fetch?)" end
   if not head_ref then return nil, "unknown branch '" .. tostring(head) .. "' (run :Review fetch?)" end
-  local id = base .. ".." .. head
   local base_commit, merged = M.base_commit(repo, id, base_ref, head_ref)
   return { id = id, label = base .. " → " .. head, base_branch = base, branch = head, base_ref = base_ref, head_ref = head_ref,
     base_commit = base_commit, merged = merged }
@@ -90,9 +93,10 @@ function M.start(base, head)
   local st = state.get(repo)
   st.ui.last = { base = review.base_branch, head = review.branch }
   st.reviews = st.reviews or {}
-  local empty = review.base_commit == git.rev(repo, review.head_ref)
+  local head_commit = git.rev(repo, review.head_ref)
+  local empty = review.base_commit == head_commit
   st.reviews[review.id] = { base = review.base_branch, head = review.branch, at = state.now(),
-    base_commit = (not empty) and review.base_commit or nil }
+    base_commit = (not empty) and review.base_commit or nil, head_commit = head_commit }
   state.save(repo)
   if empty and review.merged then
     ui.notify(("%s is already in %s and its earlier base is unknown, so there is nothing to show. Review it from the commit %s was at before: :Review <commit> %s")
