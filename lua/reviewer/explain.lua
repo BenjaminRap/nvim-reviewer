@@ -128,7 +128,7 @@ end
 
 function M.step_hash(project, step)
   if not step._hash then
-    step._hash = (git.rev(project, step.base_ref) or "") .. ".." .. (git.rev(project, step.head_ref) or "")
+    step._hash = step.base_commit .. ".." .. (git.rev(project, step.head_ref) or "")
   end
   return step._hash
 end
@@ -138,7 +138,7 @@ end
 -- the overview) are added, so the call does not search for them again.
 function M.step_context(project, step, max_roles, links_for)
   local lines = {
-    ("Repository: %s. The review covers the changes of branch %s compared with %s (%s..%s)."):format(project.name, step.branch, step.base_branch, step.base_ref, step.head_ref),
+    ("Repository: %s. The review covers the changes of branch %s compared with %s (%s..%s)."):format(project.name, step.branch, step.base_branch, step.base_commit, step.head_ref),
     "Your working directory holds the code at the head of the reviewed branch: you may open, search and read any file to understand how the code is used, but do not modify anything.",
   }
   local o = M.overview(project, step)

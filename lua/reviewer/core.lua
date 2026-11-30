@@ -1,6 +1,7 @@
 -- Session state shared by every module: the repository and the review (two
 -- branches) being looked at, and which buffer shows which reviewed file.
--- A review is called a "step" in the code: { id, label, base_branch, branch, base_ref, head_ref }.
+-- A review is called a "step" in the code:
+-- { id, label, base_branch, branch, base_ref, head_ref, base_commit, merged }.
 local config = require("reviewer.config")
 local state = require("reviewer.state")
 local git = require("reviewer.git")
@@ -47,7 +48,25 @@ function M.review(repo, base, head)
   if not base_ref then return nil, "unknown branch '" .. tostring(base) .. "' (run :Review fetch?)" end
   if not head_ref then return nil, "unknown branch '" .. tostring(head) .. "' (run :Review fetch?)" end
   local id = base .. ".." .. head
-  return { id = id, label = base .. " → " .. head, base_branch = base, branch = head, base_ref = base_ref, head_ref = head_ref }
+  local base_commit, merged = M.base_commit(repo, id, base_ref, head_ref)
+  return { id = id, label = base .. " → " .. head, base_branch = base, branch = head, base_ref = base_ref, head_ref = head_ref,
+    base_commit = base_commit, merged = merged }
+end
+
+-- The commit a review compares with: where the branch left its base. Once the
+-- branch is merged into its base, that point is the branch itself and nothing
+-- would be left, so the base it had before the merge is used instead: found
+-- from the merge commit, else the one saved the last time the review was opened.
+function M.base_commit(repo, id, base_ref, head_ref)
+  local head = git.rev(repo, head_ref)
+  local fork = git.merge_base(repo, base_ref, head_ref) or git.rev(repo, base_ref)
+  if fork ~= head then return fork, false end
+  local before = git.base_before_merge(repo, base_ref, head_ref)
+  local from_merge = before and git.merge_base(repo, before, head_ref)
+  if from_merge and from_merge ~= head then return from_merge, true end
+  local saved = ((state.get(repo).reviews or {})[id] or {}).base_commit
+  if saved and git.rev(repo, saved) and saved ~= head then return saved, true end
+  return fork, true
 end
 
 -- Start (or switch to) a review in the repository of the current directory.
@@ -71,8 +90,14 @@ function M.start(base, head)
   local st = state.get(repo)
   st.ui.last = { base = review.base_branch, head = review.branch }
   st.reviews = st.reviews or {}
-  st.reviews[review.id] = { base = review.base_branch, head = review.branch, at = state.now() }
+  local empty = review.base_commit == git.rev(repo, review.head_ref)
+  st.reviews[review.id] = { base = review.base_branch, head = review.branch, at = state.now(),
+    base_commit = (not empty) and review.base_commit or nil }
   state.save(repo)
+  if empty and review.merged then
+    ui.notify(("%s is already in %s and its earlier base is unknown, so there is nothing to show. Review it from the commit %s was at before: :Review <commit> %s")
+      :format(review.branch, review.base_branch, review.base_branch, review.branch), vim.log.levels.WARN)
+  end
   return review
 end
 

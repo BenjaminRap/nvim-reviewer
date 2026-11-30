@@ -22,7 +22,7 @@ local function old_buffer(ctx)
   if buf ~= -1 then return buf end
   buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(buf, name)
-  local content = f.status == "A" and "" or (git.show(p, s.base_ref, path) or "")
+  local content = f.status == "A" and "" or (git.show(p, s.base_commit, path) or "")
   local lines = vim.split(content, "\n", { plain = true })
   if lines[#lines] == "" then lines[#lines] = nil end
   ui.set_lines(buf, lines)

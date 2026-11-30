@@ -54,6 +54,13 @@ Branch names complete with <Tab>. They are read on the remote: `feature` means
 exists only locally is used as is; `refs/heads/feature` forces the local
 branch. |:Review-fetch| gets the latest commits.
 
+The changes are taken from the point where `feature` left `main` (like a pull
+request), so new commits on `main` don't show up in the review. A review keeps
+working after `feature` is merged into `main`: the base before the merge is
+found from the merge commit, or, after a fast-forward, the one saved the last
+time you opened the review is used. If neither is known, review it from the
+commit `main` was at before the merge: `:Review <commit> feature`.
+
 A review is identified by its two branches, `main..feature`. Read marks,
 Claude's comments, quiz answers and questions are saved per review, so you
 can come back to it later. When branches are built on top of each other,

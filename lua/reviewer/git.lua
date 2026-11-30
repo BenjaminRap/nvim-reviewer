@@ -18,6 +18,19 @@ end
 
 function M.clear_cache() cache = {} end
 
+function M.merge_base(project, a, b)
+  local out = M.run({ "merge-base", a, b }, project.root)
+  return out and vim.trim(out) or nil
+end
+
+-- What `base` was just before `head` was merged into it with a merge commit on
+-- its first-parent line; nil when the branch came in some other way.
+function M.base_before_merge(project, base, head)
+  local out = M.run({ "rev-list", "--first-parent", "--ancestry-path", head .. ".." .. base }, project.root)
+  local list = out and vim.split(out, "\n", { trimempty = true }) or {}
+  return list[#list] and M.rev(project, list[#list] .. "^1") or nil
+end
+
 local function is_generated(project, path)
   for _, pat in ipairs(project.generated) do
     if path:find(pat) then return true end
@@ -25,17 +38,17 @@ local function is_generated(project, path)
   return false
 end
 
--- Files changed between a step's base and head:
+-- Files changed between a step's base commit and head:
 -- { path, old, status, add, del, binary, generated }
 function M.changed_files(project, step)
   local key = project.name .. ":files:" .. step.id
   if cache[key] then return cache[key] end
-  local ns, err = M.run({ "diff", "-M", "--numstat", step.base_ref, step.head_ref }, project.root)
+  local ns, err = M.run({ "diff", "-M", "--numstat", step.base_commit, step.head_ref }, project.root)
   if not ns then
     vim.notify("reviewer: git diff failed for step " .. step.id .. ": " .. err, vim.log.levels.ERROR)
     return {}
   end
-  local st = M.run({ "diff", "-M", "--name-status", step.base_ref, step.head_ref }, project.root) or ""
+  local st = M.run({ "diff", "-M", "--name-status", step.base_commit, step.head_ref }, project.root) or ""
   local nlines, slines = vim.split(ns, "\n", { trimempty = true }), vim.split(st, "\n", { trimempty = true })
   local files = {}
   for i, n in ipairs(nlines) do
@@ -69,7 +82,7 @@ function M.diff(project, step, f)
   local key = project.name .. ":diff:" .. step.id .. ":" .. f.path
   if cache[key] then return cache[key] end
   local paths = f.old and { f.old, f.path } or { f.path }
-  local out = M.run(vim.list_extend({ "diff", "-M", "-U0", "--no-color", step.base_ref, step.head_ref, "--" }, paths), project.root) or ""
+  local out = M.run(vim.list_extend({ "diff", "-M", "-U0", "--no-color", step.base_commit, step.head_ref, "--" }, paths), project.root) or ""
   cache[key] = out
   return out
 end
@@ -82,7 +95,7 @@ end
 function M.commits(project, step, path)
   local key = project.name .. ":log:" .. step.id .. ":" .. (path or "")
   if cache[key] then return cache[key] end
-  local args = { "log", "--format=%h%x1f%s%x1f%an%x1f%ad", "--date=short", step.base_ref .. ".." .. step.head_ref }
+  local args = { "log", "--format=%h%x1f%s%x1f%an%x1f%ad", "--date=short", step.base_commit .. ".." .. step.head_ref }
   if path then vim.list_extend(args, { "--", path }) end
   local out = M.run(args, project.root) or ""
   local list = {}

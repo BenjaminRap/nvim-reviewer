@@ -112,7 +112,7 @@ function M.open(step, f, line, win)
     if buf == -1 then
       buf = vim.api.nvim_create_buf(true, true)
       vim.api.nvim_buf_set_name(buf, name)
-      local content = git.show(project, step.base_ref, f.path) or ""
+      local content = git.show(project, step.base_commit, f.path) or ""
       local lines = vim.split(content, "\n", { plain = true })
       if lines[#lines] == "" then lines[#lines] = nil end
       ui.set_lines(buf, lines)

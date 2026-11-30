@@ -44,7 +44,7 @@ local function diff_excerpt(step, files, budget)
   local out, used = {}, 0
   for _, f in ipairs(files) do
     local paths = f.old and { f.old, f.path } or { f.path }
-    local d = git.run(vim.list_extend({ "diff", "-M", "-U3", "--no-color", step.base_ref, step.head_ref, "--" }, paths), core.project.root) or ""
+    local d = git.run(vim.list_extend({ "diff", "-M", "-U3", "--no-color", step.base_commit, step.head_ref, "--" }, paths), core.project.root) or ""
     if #d > 8000 then d = d:sub(1, 8000) .. "\n…(diff truncated; read the file for the rest)\n" end
     if used + #d > budget then
       out[#out + 1] = ("(diff of %s left out for size; read the file)"):format(f.path)

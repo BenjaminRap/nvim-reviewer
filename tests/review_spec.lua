@@ -66,6 +66,88 @@ describe("review", function()
     expect(core.review(core.project, "main..feature").head_ref).equal("origin/feature")
   end)
 
+  describe("base commit", function()
+    local core, git = require("reviewer.core"), require("reviewer.git")
+    local function paths()
+      local t = {}
+      for _, f in ipairs(core.files()) do t[#t + 1] = f.path end
+      table.sort(t)
+      return t
+    end
+    local function reopen(base, head)
+      git.clear_cache()
+      core.step = nil
+      return require("reviewer").start_review(base or "main", head or "feature")
+    end
+    -- run fn with main moved, then put main back as it was
+    local function with_main(fn)
+      local old = vim.trim(fx.git({ "rev-parse", "origin/main" }, fx.root))
+      local ok, err = pcall(fn, old)
+      fx.git({ "checkout", "-q", "main" }, fx.root)
+      fx.git({ "reset", "-q", "--hard", old }, fx.root)
+      fx.git({ "push", "-q", "-f", "origin", "main" }, fx.root)
+      reopen()
+      assert(ok, err)
+    end
+    local function commit_on_main()
+      vim.fn.writefile({ "# demo", "more" }, fx.root .. "/README.md")
+      fx.git({ "commit", "-q", "-am", "Changed the readme" }, fx.root)
+    end
+
+    it("compares with the point where the branch left its base", function()
+      local before = paths()
+      with_main(function(old)
+        commit_on_main()
+        fx.git({ "push", "-q", "origin", "main" }, fx.root)
+        local step = reopen()
+        expect(step.base_commit).equal(old)
+        expect(paths()).equal(before, "a later commit on main is not shown")
+      end)
+    end)
+
+    it("keeps the base once the branch is merged with a merge commit", function()
+      local before = paths()
+      with_main(function(old)
+        commit_on_main()
+        fx.git({ "merge", "-q", "--no-ff", "-m", "Merged feature", "origin/feature" }, fx.root)
+        fx.git({ "push", "-q", "origin", "main" }, fx.root)
+        core.step = nil
+        require("reviewer.state").get(core.project).reviews["main..feature"] = nil
+        local step = reopen()
+        expect(step.merged).truthy("merged")
+        expect(step.base_commit).equal(old)
+        expect(paths()).equal(before)
+      end)
+    end)
+
+    it("keeps the saved base once the branch is merged by fast-forward", function()
+      local before = paths()
+      with_main(function(old)
+        reopen()
+        expect(require("reviewer.state").get(core.project).reviews["main..feature"].base_commit).equal(old, "saved")
+        fx.git({ "merge", "-q", "--ff-only", "origin/feature" }, fx.root)
+        fx.git({ "push", "-q", "origin", "main" }, fx.root)
+        local step = reopen()
+        expect(step.base_commit).equal(old)
+        expect(paths()).equal(before)
+      end)
+    end)
+
+    it("warns when a merged branch has no known base", function()
+      with_main(function()
+        fx.git({ "merge", "-q", "--ff-only", "origin/feature" }, fx.root)
+        fx.git({ "push", "-q", "origin", "main" }, fx.root)
+        local messages, notify = {}, vim.notify
+        vim.notify = function(m) messages[#messages + 1] = m end
+        local ok, err = pcall(reopen, "main", "origin/feature")
+        vim.notify = notify
+        assert(ok, err)
+        expect(paths()).equal({})
+        expect(table.concat(messages, "\n")).contains("already in main")
+      end)
+    end)
+  end)
+
   it("reports an unknown branch", function()
     local core = require("reviewer.core")
     local r, err = core.review(core.project, "main", "nope")
