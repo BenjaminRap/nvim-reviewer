@@ -41,8 +41,68 @@ function M.resolve(repo, name)
   return nil
 end
 
--- Review object from a pair of names ("main", "feature") or an id ("main..feature").
+-- A tour: a guided reading of a branch, with no diff. Claude picks the parts
+-- to read; they are shown like added lines. Its id is "tour:<branch>" or
+-- "tour:<branch>~<slug of the focus>" ("~" cannot be in a branch name).
+function M.tour_id(branch, focus)
+  local slug = (focus or ""):lower():gsub("[^%w]+", "-"):gsub("^%-+", ""):gsub("%-+$", ""):sub(1, 30):gsub("%-+$", "")
+  return "tour:" .. branch .. (slug ~= "" and ("~" .. slug) or "")
+end
+
+function M.is_tour(step) return step ~= nil and step.kind == "tour" end
+
+local function tour_file(repo, id)
+  return repo.data_dir .. "/reviews/" .. id:gsub("[^%w%-_.]", "_") .. "/tour.json"
+end
+
+-- The parts picked for a tour: { commit, focus, hash, at, files = { { path, ranges = { { from, to, why } } } } }, or nil.
+function M.selection(repo, id)
+  local fh = io.open(tour_file(repo, id), "r")
+  if not fh then return nil end
+  local text = fh:read("*a")
+  fh:close()
+  local ok, sel = pcall(vim.json.decode, text, { luanil = { object = true, array = true } })
+  if ok and type(sel) == "table" and type(sel.files) == "table" then return sel end
+end
+
+function M.save_selection(repo, id, sel)
+  sel.hash = vim.fn.sha256(vim.json.encode({ sel.commit, sel.files }))
+  local path = tour_file(repo, id)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  local fh = io.open(path, "w")
+  if not fh then return nil end
+  fh:write(vim.json.encode(sel))
+  fh:close()
+  return sel
+end
+
+-- The review object of a tour. It stays on the commit its parts were picked
+-- at, so the line ranges, comments and quiz keep matching the files.
+function M.tour(repo, id)
+  local branch = id:match("^tour:(.-)~") or id:match("^tour:(.*)$")
+  if not branch or branch == "" then return nil, "not a tour: " .. id end
+  local sel = M.selection(repo, id)
+  local saved = (state.get(repo).reviews or {})[id] or {}
+  local focus = (sel and sel.focus) or saved.focus
+  local pinned = sel and sel.commit and git.rev(repo, sel.commit) and sel.commit or nil
+  local head_ref = pinned or M.resolve(repo, branch) or (saved.head_commit and git.rev(repo, saved.head_commit) and saved.head_commit)
+  if not head_ref then return nil, "unknown branch '" .. branch .. "' (run :Review fetch?)" end
+  local label = "tour of " .. branch .. ((focus and focus ~= "") and (" · " .. vim.fn.strcharpart(focus, 0, 40)) or "")
+  return { kind = "tour", id = id, label = label, branch = branch, head_ref = head_ref, focus = focus, pinned = pinned ~= nil }
+end
+
+-- Before picking the parts again: the tour follows its branch's latest commit.
+function M.unpin_tour(step)
+  local ref = M.resolve(M.project, step.branch)
+  if ref then step.head_ref = ref end
+  step.pinned, step._dir, step._hash = false, nil, nil
+  git.clear_cache()
+end
+
+-- Review object from a pair of names ("main", "feature") or an id ("main..feature", "tour:main").
 function M.review(repo, base, head)
+  if base == "tour" and head then return M.tour(repo, head) end
+  if head == nil and base and base:match("^tour:") then return M.tour(repo, base) end
   if head == nil and base and base:find("%.%.") then base, head = base:match("^(.-)%.%.(.*)$") end
   local id = tostring(base) .. ".." .. tostring(head)
   -- a branch deleted since (often after its merge): the commit saved last time
@@ -91,8 +151,20 @@ function M.start(base, head)
     require("reviewer.browser").wipe()
   end
   local st = state.get(repo)
-  st.ui.last = { base = review.base_branch, head = review.branch }
   st.reviews = st.reviews or {}
+  if review.kind == "tour" then
+    st.ui.last = { base = "tour", head = review.id }
+    local head_commit = git.rev(repo, review.head_ref)
+    st.reviews[review.id] = { tour = true, branch = review.branch, focus = review.focus, at = state.now(), head_commit = head_commit }
+    state.save(repo)
+    local latest = git.rev(repo, M.resolve(repo, review.branch) or review.head_ref)
+    if review.pinned and latest and latest ~= head_commit then
+      ui.notify(("%s moved since its parts were picked: the tour stays on %s. :Review! prepare overview picks them again on the latest commit.")
+        :format(review.branch, head_commit:sub(1, 8)), vim.log.levels.WARN)
+    end
+    return review
+  end
+  st.ui.last = { base = review.base_branch, head = review.branch }
   local head_commit = git.rev(repo, review.head_ref)
   local empty = review.base_commit == head_commit
   st.reviews[review.id] = { base = review.base_branch, head = review.branch, at = state.now(),
@@ -218,6 +290,11 @@ function M.make_ctx(step, f)
   end
   local text = git.diff(M.project, step, f)
   local ctx = { project = M.project, step = step, file = f, dir = dir, hunks = diff.parse(text), hash = vim.fn.sha256(text) }
+  if M.is_tour(step) then
+    for _, h in ipairs(ctx.hunks) do
+      h.label = ("selected L%d–%d"):format(h.new_start, h.new_start + h.new_count - 1)
+    end
+  end
   if f.status == "D" then
     ctx.deleted = true
     ctx.lines = {}

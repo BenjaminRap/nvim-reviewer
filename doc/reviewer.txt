@@ -68,6 +68,24 @@ Claude's comments, quiz answers and questions are saved per review, so you
 can come back to it later. When branches are built on top of each other,
 review them one pair at a time.
 
+                                                             *reviewer-tour*
+A tour is a guided reading of a branch, with no diff: to understand a project
+(before presenting it, for example) rather than to review a merge. Start one
+with |:Review-tour|. Claude explores the branch and picks the parts worth
+reading (line ranges in a few dozen files, about `tour.lines` lines in all),
+and they are shown like added lines: in green, with Claude's comments, in the
+same browser, with the same notes, questions to Claude and quiz. Removed lines
+and side by side do not exist in a tour.
+
+`:Review prepare` runs the same three stages, the first one picking the parts
+and writing their overview in one call. The ranges are checked against the
+files (missing files are dropped, ranges are cut to the file), and the tour
+stays on the commit the parts were picked at, so the comments and the quiz
+keep matching. When the branch moves, `:Review! prepare overview` picks the
+parts again on its latest commit; parts that did not change keep their
+comments. Each focus is its own tour: `:Review tour main auth` and
+`:Review tour main` are saved apart.
+
                                                          *reviewer-checkout*
 The files of a review must exist on disk at the version of the reviewed
 branch, so that your LSP and search work on them:
@@ -293,6 +311,12 @@ Keys: |reviewer-keys-progress|.
     The same as `:Review [{base}] {branch}`, for a branch named like a
     subcommand.
 
+:Review tour [{branch}] [{focus}...]                              *:Review-tour*
+    Start a tour of {branch} (|reviewer-tour|): Claude picks the parts to
+    read. Without {branch}, the branch checked out. The words after it are
+    the focus, e.g. `:Review tour main how a student takes an exam`. Without
+    arguments, continue a tour or start one on the whole project.
+
 :Review browse [{folder}]                                        *:Review-browse*
     Open the browser in the current window, at the root or on {folder}.
 
@@ -407,6 +431,10 @@ worktree_dir                                  *reviewer-option-worktree_dir*
 readonly                                          *reviewer-option-readonly*
     Reviewed files cannot be changed (|:Review-edit| unlocks one).
     Default: `true`.
+
+tour                                                  *reviewer-option-tour*
+    `lines`: about how many lines Claude picks for a tour (|reviewer-tour|).
+    Default: `{ lines = 3000 }`.
 
 layout                                              *reviewer-option-layout*
     `"inline"`: changes drawn in the file. `"split"`: before | after, in

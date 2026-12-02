@@ -5,6 +5,7 @@ Review the changes of a branch in Neovim, file by file, in your real editor (LSP
 `:Review main feature` shows what `feature` changes compared with `main`. When branches are built on top of each other, review them one pair at a time: `:Review main feature-a`, then `:Review feature-a feature-b`.
 
 - **Full file with its changes.** Each file opens as a normal buffer, read-only by default. Added lines are highlighted and removed lines are shown in place, in red. The file itself is never modified.
+- **Tours, when there is no merge to review.** `:Review tour main` has Claude pick the parts of a branch worth reading to understand the project, and shows them in green like added lines, with the same comments, browser, notes, questions and quiz.
 - **A review prepared in advance.** `:Review prepare` has Claude read the changes as a whole (overview, main flows, role of each file), comment every file in batches with that overview as context, and write a quiz that is checked locally.
 - **Side by side, if you prefer.** `:Review split` (or `layout = "split"`) shows the version before the change next to the file, in Neovim's own diff mode.
 - **Claude's comments** above each change block, written once per file and saved.
@@ -65,6 +66,18 @@ Branch names are read on the remote: `feature` means `origin/feature` when it ex
 
 The changes are taken from the point where `feature` left `main` (like a pull request), so new commits on `main` don't show up in the review. A review keeps working after `feature` is merged into `main`: the base before the merge is found from the merge commit, or, after a fast-forward, the one saved the last time you opened the review is used. If the branch is deleted afterwards, the commit it was at is used too. If neither is known, review it from the commit `main` was at before the merge: `:Review <commit> feature`.
 
+### Tours: reading a branch without a diff
+
+To understand a project rather than review a merge (before presenting it, for example), start a tour:
+
+- **`:Review tour main`** tours `main` as a whole.
+- **`:Review tour main how a student takes an exam`** focuses on one part; the words after the branch are the focus. Each focus is its own tour.
+- **`:Review tour`** continues a tour, or starts one on the branch checked out.
+
+`:Review prepare` (or `gA`) then runs the usual three stages, the first one different: one call explores the branch, picks the parts to read (line ranges, about `tour.lines` lines in all, 3000 by default) and writes their overview and reading path. The ranges are checked against the files, then everything else works as in a review: the parts are green like added lines, each one gets Claude's comments, the browser lists the files with parts to read, and the quiz asks about them. There are no removed lines and no side by side.
+
+A tour stays on the commit its parts were picked at, so comments and quiz keep matching the files. When the branch moves, `:Review! prepare overview` picks the parts again on its latest commit; parts that did not change keep their comments.
+
 ### Where the files come from
 
 The files of a review must exist on disk at the version of the reviewed branch, so that your LSP, search and file explorer work on them:
@@ -86,6 +99,7 @@ There is one command, `:Review`; everything else is a subcommand (`:Review <Tab>
 |---|---|
 | `:Review [base] [branch]` | Start a review (see above) and open the browser |
 | `:Review start [base] branch` | The same, for a branch named like a subcommand |
+| `:Review tour [branch] [focus…]` | A guided reading of a branch, with no diff: Claude picks the parts to read |
 | `:Review browse [folder]` | Open the browser (optionally on a folder) |
 | `:Review split` | Switch between inline changes and side by side |
 | `:Review next` / `:Review prev` / `:Review next-unread` | Move between the files of the review |
@@ -253,6 +267,7 @@ require("reviewer").setup({
   deps = {                      -- dependencies of the hidden checkout, for the LSP
     install = true, ignore_scripts = true, cmd = nil,
   },
+  tour = { lines = 3000 },      -- about how many lines Claude picks for a tour
   hide_generated = true,
   comment_width = 100,          -- maximum width of a comment box
   browser = {

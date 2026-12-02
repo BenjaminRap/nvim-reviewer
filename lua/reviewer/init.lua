@@ -71,6 +71,63 @@ function M.start_review(base, head)
   return require("reviewer.core").step
 end
 
+-- Start (or continue) a tour of a branch: a guided reading with no diff,
+-- where Claude picks the parts to read. focus: what to concentrate on, or nil
+-- for the whole project. Each focus is its own tour.
+function M.start_tour(branch, focus)
+  ensure_setup()
+  local core, state = require("reviewer.core"), require("reviewer.state")
+  local repo = core.repo_here() or core.project
+  if not repo then return require("reviewer.ui").notify("not inside a git repository", vim.log.levels.ERROR) end
+  focus = focus and vim.trim(focus) or ""
+  local id = core.tour_id(branch, focus)
+  if focus ~= "" then
+    local st = state.get(repo)
+    st.reviews = st.reviews or {}
+    st.reviews[id] = vim.tbl_extend("force", st.reviews[id] or {}, { focus = focus })
+  end
+  return M.start_review(id)
+end
+
+-- The branch checked out here, or the default base.
+local function current_branch(repo)
+  local out = require("reviewer.git").run({ "rev-parse", "--abbrev-ref", "HEAD" }, repo.root)
+  local name = out and vim.trim(out)
+  return (name and name ~= "" and name ~= "HEAD") and name or repo.base
+end
+
+-- :Review tour [branch] [focus...]: without arguments, continue a tour or start one.
+function M.tour(args)
+  ensure_setup()
+  local core, ui = require("reviewer.core"), require("reviewer.ui")
+  local repo = core.repo_here() or core.project
+  if not repo then return ui.notify("not inside a git repository", vim.log.levels.ERROR) end
+  args = args or {}
+  if #args > 0 then
+    if core.resolve(repo, args[1]) then
+      return M.start_tour(args[1], table.concat(vim.list_slice(args, 2), " "))
+    end
+    return M.start_tour(current_branch(repo), table.concat(args, " "))
+  end
+  local branch = current_branch(repo)
+  local items = {}
+  for id, r in pairs(require("reviewer.state").get(repo).reviews or {}) do
+    if r.tour then
+      local t = core.tour(repo, id)
+      if t then items[#items + 1] = { id = id, label = "Continue the " .. t.label, at = r.at or "" } end
+    end
+  end
+  table.sort(items, function(a, b) return a.at > b.at end)
+  table.insert(items, 1, { label = ("New tour of %s (the whole project)"):format(branch), branch = branch })
+  if #items == 1 then return M.start_tour(branch) end
+  vim.ui.select(items, { prompt = "Tour", format_item = function(i) return i.label end }, function(c)
+    if not c then return end
+    vim.schedule(function()
+      if c.id then M.start_review(c.id) else M.start_tour(c.branch) end
+    end)
+  end)
+end
+
 -- Branch names of a repository: remote branches without the remote prefix,
 -- then local branches that are not on the remote.
 function M.branches(repo)
@@ -122,12 +179,13 @@ function M.start(args)
   local repo = core.repo_here()
   if not repo then return ui.notify("not inside a git repository", vim.log.levels.ERROR) end
   if #args == 1 then
-    if args[1]:find("%.%.") then return M.start_review(args[1]) end
+    if args[1]:find("%.%.") or args[1]:match("^tour:") then return M.start_review(args[1]) end
     return M.start_review(repo.base, args[1])
   end
   local lb, lh = core.last(repo)
   if not lb then return M.pick_review() end
-  vim.ui.select({ "Continue " .. lb .. " → " .. lh, "Review other branches" }, { prompt = "Review" }, function(c)
+  local last = lb == "tour" and ((core.tour(repo, lh) or {}).label or lh) or (lb .. " → " .. lh)
+  vim.ui.select({ "Continue " .. last, "Review other branches" }, { prompt = "Review" }, function(c)
     if not c then return end
     vim.schedule(function()
       if c:match("^Continue") then M.start_review(lb, lh) else M.pick_review() end
@@ -175,8 +233,10 @@ M.commands = {
     if err then return ui.notify("fetch failed: " .. err, vim.log.levels.ERROR) end
     -- same branches, maybe new commits: rebuild the review and its checkout
     local base, head = core.step.base_branch, core.step.branch
+    local tour = core.is_tour(core.step) and core.step.id
     core.forget_buffers()
     core.step = nil
+    if tour then return M.start_review(tour) end
     M.start_review(base, head)
     ui.notify("fetched; the review now shows the latest commits of " .. head)
   end,
@@ -206,6 +266,7 @@ M.commands = {
 -- { name, function(o, args), help, completion of the next argument }
 M.SUBCOMMANDS = {
   { "start", function(_, a) M.start(a) end, "[base] head: review head compared with base (names that are also subcommands)", "branches" },
+  { "tour", function(_, a) M.tour(a) end, "[branch] [focus…]: a guided reading of a branch, with no diff: Claude picks the parts to read", "branches" },
   { "browse", function(_, a) M.commands.browse(a[1] or "") end, "[folder]: open the review browser" },
   { "split", function() M.commands.split() end, "inline changes / side by side" },
   { "next", function() M.commands.next() end, "next file of the review" },

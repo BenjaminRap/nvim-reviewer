@@ -21,7 +21,8 @@ function M.check()
   local base, head = core.last(repo)
   if base then
     local r = core.review(repo, base, head)
-    if r then h.ok(("last review: %s (%s..%s)"):format(r.label, r.base_ref, r.head_ref))
+    if r and r.kind == "tour" then h.ok(("last review: %s (at %s)"):format(r.label, r.head_ref))
+    elseif r then h.ok(("last review: %s (%s..%s)"):format(r.label, r.base_ref, r.head_ref))
     else h.warn(("last review %s → %s: a branch is missing (run :Review fetch?)"):format(base, head)) end
   end
   if vim.uv.fs_stat(repo.worktree) then h.info("hidden checkout: " .. repo.worktree .. " (:Review clean removes it)")

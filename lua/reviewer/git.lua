@@ -38,11 +38,69 @@ local function is_generated(project, path)
   return false
 end
 
--- Files changed between a step's base commit and head:
--- { path, old, status, add, del, binary, generated }
+-- Lines of a file at a commit, cached.
+function M.file_lines(project, ref, path)
+  local key = project.name .. ":lines:" .. ref .. ":" .. path
+  if cache[key] == nil then
+    local c = M.show(project, ref, path)
+    local lines = c and vim.split(c, "\n", { plain = true }) or false
+    if lines and lines[#lines] == "" then lines[#lines] = nil end
+    cache[key] = lines
+  end
+  return cache[key] or nil
+end
+
+-- The selected ranges of a tour's file, sorted, merged and kept inside the file.
+function M.tour_ranges(project, step, path, ranges)
+  local lines = M.file_lines(project, step.head_ref, path)
+  if not lines then return {} end
+  local list = {}
+  for _, r in ipairs(ranges or {}) do
+    local from, to = tonumber(r.from), tonumber(r.to)
+    if from and to then
+      from, to = math.max(1, math.min(from, to)), math.min(#lines, math.max(from, to))
+      if from <= to then list[#list + 1] = { from = from, to = to, why = r.why } end
+    end
+  end
+  table.sort(list, function(a, b) return a.from < b.from end)
+  local merged = {}
+  for _, r in ipairs(list) do
+    local last = merged[#merged]
+    if last and r.from <= last.to + 1 then
+      last.to = math.max(last.to, r.to)
+    else
+      merged[#merged + 1] = r
+    end
+  end
+  return merged
+end
+
+-- The files of a tour: those with parts picked, each with its ranges
+-- (status "S": selected; add: the number of selected lines).
+local function tour_files(project, step)
+  local sel = require("reviewer.core").selection(project, step.id)
+  local files = {}
+  for _, sf in ipairs(sel and sel.files or {}) do
+    local ranges = type(sf) == "table" and sf.path and M.tour_ranges(project, step, sf.path, sf.ranges) or {}
+    if #ranges > 0 then
+      local n = 0
+      for _, r in ipairs(ranges) do n = n + r.to - r.from + 1 end
+      files[#files + 1] = { path = sf.path, status = "S", add = n, del = 0, binary = false,
+        generated = is_generated(project, sf.path), ranges = ranges }
+    end
+  end
+  return files
+end
+
+-- Files changed between a step's base commit and head (for a tour: the files
+-- with parts to read): { path, old, status, add, del, binary, generated }
 function M.changed_files(project, step)
   local key = project.name .. ":files:" .. step.id
   if cache[key] then return cache[key] end
+  if step.kind == "tour" then
+    cache[key] = tour_files(project, step)
+    return cache[key]
+  end
   local ns, err = M.run({ "diff", "-M", "--numstat", step.base_commit, step.head_ref }, project.root)
   if not ns then
     vim.notify("reviewer: git diff failed for step " .. step.id .. ": " .. err, vim.log.levels.ERROR)
@@ -77,10 +135,22 @@ function M.find_file(project, step, path)
   end
 end
 
--- Unified diff with no context lines for one file of a step.
+-- Unified diff with no context lines for one file of a step. For a tour,
+-- each selected range is written as a block of added lines, so the parts to
+-- read are drawn and commented like changes.
 function M.diff(project, step, f)
   local key = project.name .. ":diff:" .. step.id .. ":" .. f.path
   if cache[key] then return cache[key] end
+  if step.kind == "tour" then
+    local lines = M.file_lines(project, step.head_ref, f.path) or {}
+    local out = {}
+    for _, r in ipairs(f.ranges or {}) do
+      out[#out + 1] = ("@@ -0,0 +%d,%d @@"):format(r.from, r.to - r.from + 1)
+      for l = r.from, r.to do out[#out + 1] = "+" .. (lines[l] or "") end
+    end
+    cache[key] = table.concat(out, "\n")
+    return cache[key]
+  end
   local paths = f.old and { f.old, f.path } or { f.path }
   local out = M.run(vim.list_extend({ "diff", "-M", "-U0", "--no-color", step.base_commit, step.head_ref, "--" }, paths), project.root) or ""
   cache[key] = out
@@ -95,7 +165,12 @@ end
 function M.commits(project, step, path)
   local key = project.name .. ":log:" .. step.id .. ":" .. (path or "")
   if cache[key] then return cache[key] end
-  local args = { "log", "--format=%h%x1f%s%x1f%an%x1f%ad", "--date=short", step.base_commit .. ".." .. step.head_ref }
+  local args = { "log", "--format=%h%x1f%s%x1f%an%x1f%ad", "--date=short" }
+  if step.kind == "tour" then
+    vim.list_extend(args, { "-n", "10", step.head_ref })
+  else
+    args[#args + 1] = step.base_commit .. ".." .. step.head_ref
+  end
   if path then vim.list_extend(args, { "--", path }) end
   local out = M.run(args, project.root) or ""
   local list = {}

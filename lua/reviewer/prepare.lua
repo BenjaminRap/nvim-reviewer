@@ -58,12 +58,23 @@ end
 
 local function file_list(files)
   local l = {}
-  for _, f in ipairs(files) do l[#l + 1] = ("%s %s +%d -%d"):format(f.status, f.path, f.add, f.del) end
+  for _, f in ipairs(files) do
+    if f.ranges then
+      local rs = {}
+      for _, r in ipairs(f.ranges) do rs[#rs + 1] = r.from .. "-" .. r.to end
+      l[#l + 1] = ("%s: %s"):format(f.path, table.concat(rs, ", "))
+    else
+      l[#l + 1] = ("%s %s +%d -%d"):format(f.status, f.path, f.add, f.del)
+    end
+  end
   return table.concat(l, "\n")
 end
 
 ------------------------------------------------------------------------ overview
+local save_overview
+
 local function run_overview(job, step, next_stage)
+  if core.is_tour(step) then return M.run_tour_select(job, step, next_stage) end
   job.stage = "overview"
   core.changed()
   local files = reviewable_files(step)
@@ -100,6 +111,14 @@ local function run_overview(job, step, next_stage)
       table.insert(job.errors, "overview: " .. (err or "unexpected reply"))
       return finish(job, step.label .. ": the overview could not be written")
     end
+    save_overview(step, res, files, meta)
+    next_stage()
+  end)
+end
+
+-- Save an overview reply: summary, flows, concepts, risks, file roles and the
+-- reading path (only files of `files`, each once).
+save_overview = function(step, res, files, meta)
     local roles = {}
     for _, fr in ipairs(type(res.files) == "table" and res.files or {}) do
       if type(fr) == "table" and fr.path then
@@ -138,6 +157,83 @@ local function run_overview(job, step, next_stage)
     }
     state.save(core.project, "explain")
     core.changed()
+end
+
+------------------------------------------------------------------------ tour
+local OVERVIEW_SHAPE = {
+  '"summary": "one or two paragraphs: what the selected code does as a whole, and how the work is split between the layers (database, shared code, backend, frontend, tests)"',
+  '"flows": [{"name": "short name", "description": "2-4 sentences: the path through the code from start to end, naming the files involved"}]',
+  '"concepts": ["key models, rules or ideas the reader must understand"]',
+  '"risks": ["things worth understanding carefully or that look fragile, with path:line"]',
+  '"files": [{"path": "exact path of a selected file", "role": "one sentence: what this file does in the project", "links": ["one cross-file fact you checked, with path:line, for example \\"used by src/x.ts:42 (createCourse)\\""]}]',
+  '"path": [{"stage": "short title of a reading stage, for example \\"Architecture: data model\\" or \\"Flow: creating a course\\"", "why": "one sentence: what the reader understands after this stage", "files": [{"path": "exact path of a selected file", "why": "one sentence: what to look at in this file"}]}]',
+}
+
+-- A tour's first stage: one call explores the branch, picks the parts to read
+-- (line ranges) and writes the overview of them. The ranges are checked
+-- against the files, and the tour is pinned to the commit they were read at.
+function M.run_tour_select(job, step, next_stage)
+  job.stage = "picking the parts to read"
+  core.changed()
+  local commit = git.rev(core.project, step.head_ref)
+  local budget = (config.options.tour or {}).lines or 3000
+  local commits = {}
+  for _, c in ipairs(git.commits(core.project, step)) do commits[#commits + 1] = c.hash .. " " .. c.subject end
+  local prompt = table.concat({
+    "You prepare a guided reading of a code base for a developer who must understand how it works, for example to present it at a project defense and answer questions about it. They will read only the parts you select, with comments on each, then take a quiz.",
+    "",
+    explain.scope(core.project, step),
+    "Your working directory holds the code at that commit: explore it with your tools (Glob, Grep, Read). Do not modify anything.",
+    "",
+    "Latest commits:", table.concat(commits, "\n"),
+    "",
+    "1. Pick the parts worth reading. Start from the entry points and the data model, then follow the main flows through every layer, in the order the code runs. Keep the code that carries the logic: models and types, business rules, routes and handlers, access checks and security, state and data fetching, the main components and pages.",
+    "   Leave out generated code, lockfiles, migrations, configuration boilerplate, plain markup and styling, trivial getters, and tests" .. ((step.focus and step.focus ~= "") and ", and anything outside the focus" or "") .. ", unless they are needed to understand the rest.",
+    ("   Select whole units (a function, a component, a route handler, a type), not single lines. Aim for about %d lines in total, at most %d."):format(math.floor(budget * 0.8), budget),
+    "   Line numbers must be exact: read the files with line numbers before giving a range.",
+    "2. Write the overview of the selected code.",
+    "",
+    "Reply with only JSON in this shape:",
+    '{"parts": [{"path": "src/...", "ranges": [{"from": 12, "to": 48, "why": "one sentence: what this part is"}]}],',
+    " " .. table.concat(OVERVIEW_SHAPE, ",\n ") .. "}",
+    "Give one entry in \"files\" for every selected file. Only state what the code shows.",
+    "In \"links\", give 1-5 facts per file about how it connects to other files (who uses it, what it relies on), each with path:line, that you checked while exploring.",
+    "\"path\" is the order in which to read the selected files: first the architecture (data model, shared types, contracts between layers), then each main flow followed through the layers in the order the code runs, then the remaining details. Put every selected file in exactly one stage.",
+  }, "\n")
+  claude.run(prompt, { json = true, tools = config.options.claude.prepare_tools, cwd = job.dir, tag = job.tag, use = "overview" }, function(err, res, meta)
+    job.cost = job.cost + (meta and meta.cost or 0)
+    if err or type(res) ~= "table" or type(res.parts) ~= "table" or not res.summary then
+      table.insert(job.errors, "picking the parts: " .. (err or "unexpected reply"))
+      return finish(job, step.label .. ": the parts to read could not be picked")
+    end
+    local pinned = vim.tbl_extend("force", {}, step, { head_ref = commit })
+    local files, by_path, dropped = {}, {}, 0
+    for _, part in ipairs(res.parts) do
+      local path = type(part) == "table" and type(part.path) == "string" and part.path:gsub("^%./", "") or nil
+      local ranges = path and git.tour_ranges(core.project, pinned, path, type(part.ranges) == "table" and part.ranges or {}) or {}
+      if #ranges == 0 then
+        dropped = dropped + 1
+      elseif by_path[path] then
+        by_path[path].ranges = git.tour_ranges(core.project, pinned, path, vim.list_extend(by_path[path].ranges, ranges))
+      else
+        by_path[path] = { path = path, ranges = ranges }
+        files[#files + 1] = by_path[path]
+      end
+    end
+    if #files == 0 then
+      table.insert(job.errors, "picking the parts: no valid file and line range in the reply")
+      return finish(job, step.label .. ": the parts to read could not be picked")
+    end
+    core.save_selection(core.project, step.id, { commit = commit, focus = step.focus, at = state.now(), files = files })
+    step.head_ref, step.pinned, step._hash = commit, true, nil
+    git.clear_cache()
+    local parts, lines = 0, 0
+    for _, f in ipairs(files) do
+      for _, r in ipairs(f.ranges) do parts, lines = parts + 1, lines + r.to - r.from + 1 end
+    end
+    table.insert(job.notes, ("%d parts to read in %d files (%d lines)%s"):format(parts, #files, lines,
+      dropped > 0 and (", %d files dropped by the checks"):format(dropped) or ""))
+    save_overview(step, res, core.files(step), meta)
     next_stage()
   end)
 end
@@ -189,16 +285,16 @@ local function send_batches(job, step, batches, gaps, on_done)
     end
     local context = explain.step_context(core.project, step, nil, by_path)
     local prompt = table.concat({
-      "You explain code changes to a developer who is reviewing their team's code and wants to understand it deeply.",
+      explain.intro(step),
       "",
       context,
       "",
-      explain.LISTING_HELP,
+      explain.listing_help(step),
       "",
       table.concat(sections, "\n\n"),
       "",
       "Reply with only JSON in this shape, with one entry per file above:",
-      '{"files": [{"path": "exact path", "summary": "2-4 sentences: what this file is for in the project and who uses it", "changes": "2-5 sentences: what changed in this step, why it matters, what to keep in mind", "comments": [{"block": "B1", "line": 42, "text": "..."}]}]}',
+      '{"files": [{"path": "exact path", "summary": "2-4 sentences: what this file is for in the project and who uses it", "changes": "' .. explain.changes_hint(step) .. '", "comments": [{"block": "B1", "line": 42, "text": "..."}]}]}',
       "Block ids are per file.",
       explain.COMMENT_RULES,
       "Put identifiers in backticks.",
@@ -351,12 +447,14 @@ local function run_quiz(job, step, next_stage)
   core.changed()
   local files = reviewable_files(step)
   local n = math.max(25, math.min(65, 20 + math.floor(#files * 0.5)))
+  local tour = core.is_tour(step)
   local prompt = table.concat({
-    "You write a review quiz about the changes between two branches. The developer takes it after reading every changed file, to check they understand the code: architecture, flows, which file does what, and implementation details.",
+    tour and "You write a quiz about the code of a project. The developer takes it after reading the parts selected below, to check they understand the code: architecture, flows, which file does what, and implementation details. Ask about the selected parts; other code may only be used to explain them."
+      or "You write a review quiz about the changes between two branches. The developer takes it after reading every changed file, to check they understand the code: architecture, flows, which file does what, and implementation details.",
     "",
     explain.step_context(core.project, step),
     "",
-    "Changed files in this step:", file_list(files),
+    tour and "Selected parts (path: line ranges):" or "Changed files in this step:", file_list(files),
     "",
     QUIZ_RULES:format(n),
   }, "\n")
@@ -432,6 +530,11 @@ function M.plan(step, opts)
     quiz = stages.quiz and (opts.force or not quiz_exists(step.id)) or false,
     files = 0, calls = 0, chars = 0,
   }
+  if core.is_tour(step) and plan.overview then
+    -- the parts are picked (again) first: the comments to write are only known afterwards
+    plan.pick, plan.comments_later = true, stages.comments or false
+    return plan
+  end
   if stages.comments then
     local todo, batches, chars = plan_comments(step, opts.paths, opts.force and stages.comments)
     plan.files, plan.calls, plan.chars = #todo, #batches, chars
@@ -448,7 +551,9 @@ end
 -- "overview (1 call) · comments on 74 files in 6 calls (520 k characters) · about $4.80 from your past calls"
 function M.plan_text(plan)
   local parts = {}
-  if plan.overview then parts[#parts + 1] = "overview (1 call)" end
+  if plan.pick then parts[#parts + 1] = "pick the parts to read and write their overview (1 call)"
+  elseif plan.overview then parts[#parts + 1] = "overview (1 call)" end
+  if plan.comments_later then parts[#parts + 1] = "comments on every selected part (calls counted once they are picked)" end
   if plan.files > 0 then
     parts[#parts + 1] = ("comments on %d file%s in %d call%s (%s characters of code)"):format(
       plan.files, plan.files > 1 and "s" or "", plan.calls, plan.calls > 1 and "s" or "", chars_text(plan.chars))
@@ -467,6 +572,11 @@ function M.step(step, opts, on_done)
   opts = opts or {}
   local key = step.id
   if M.jobs[key] and not M.jobs[key].finished then return ui.notify(step.label .. " is already being prepared") end
+  local stages0 = opts.stages or { overview = true, comments = true, quiz = true }
+  if core.is_tour(step) and opts.confirmed and stages0.overview and (opts.force and not opts.paths or not explain.overview(core.project, step)) then
+    -- the parts are picked again on the branch's latest commit
+    core.unpin_tour(step)
+  end
   local dir, derr = git.step_dir(core.project, step, true)
   if not dir then return ui.notify(derr or "no folder for this step", vim.log.levels.ERROR) end
   if not opts.confirmed and config.options.ai.confirm_prepare ~= false then
@@ -539,6 +649,7 @@ end
 
 function M.describe(step)
   local s = M.step_state(step)
+  if core.is_tour(step) and s.total == 0 then return "parts to read not picked yet", s end
   return ("overview %s · comments %d/%d · quiz %s"):format(s.overview and "ready" or "missing", s.commented, s.total, s.quiz and "ready" or "missing"), s
 end
 
@@ -553,10 +664,11 @@ function M.offer_on_start()
   -- "step": you chose to prepare without being asked
   if mode == "step" then return M.step(step, { confirmed = true }) end
   local full = M.plan_text(M.plan(step)) or "nothing to run"
-  local only = M.plan_text({ overview = not s.overview, quiz = false, files = 0, calls = 0, chars = 0 })
+  local tour = core.is_tour(step)
+  local only = M.plan_text({ overview = not s.overview, pick = tour and not s.overview, quiz = false, files = 0, calls = 0, chars = 0 })
   local choices = {
-    { id = "step", label = "Prepare this review: " .. full },
-    { id = "overview", label = "Only the overview of the changes" .. (only and (": " .. only) or " (already written)") },
+    { id = "step", label = (tour and "Prepare this tour: " or "Prepare this review: ") .. full },
+    { id = "overview", label = (tour and "Only pick the parts to read and write their overview" or "Only the overview of the changes") .. (only and (": " .. only) or " (already written)") },
     { id = "no", label = "Not now (g? in the browser lists the actions)" },
   }
   vim.ui.select(choices, {
@@ -599,7 +711,9 @@ function M.show_overview(step)
   step = step or core.step
   local o = explain.overview(core.project, step)
   if not o then return ui.notify("no overview for " .. step.label .. " yet: :Review prepare overview") end
-  local lines = { ("# %s"):format(step.label), "", ("_%s..%s · written %s_"):format(step.base_ref, step.head_ref, ui.fmt_date(o.at)), "" }
+  local where = core.is_tour(step) and ("%s at %s"):format(step.branch, (git.rev(core.project, step.head_ref) or step.head_ref):sub(1, 8))
+    or ("%s..%s"):format(step.base_ref, step.head_ref)
+  local lines = { ("# %s"):format(step.label), "", ("_%s · written %s_"):format(where, ui.fmt_date(o.at)), "" }
   vim.list_extend(lines, ui.wrap(o.summary, config.options.float.text_width or 96))
   if #o.flows > 0 then
     vim.list_extend(lines, { "", "## Main flows", "" })
@@ -628,7 +742,7 @@ function M.show_overview(step)
     vim.list_extend(lines, { "", "## Files", "" })
     for _, fr in ipairs(o.files) do vim.list_extend(lines, ui.wrap("- `" .. fr.path .. "`: " .. fr.role, config.options.float.text_width or 96)) end
   end
-  ui.show("Overview of the changes", lines, { width = (config.options.float.text_width or 96) + 8 })
+  ui.show(core.is_tour(step) and "Overview of the tour" or "Overview of the changes", lines, { width = (config.options.float.text_width or 96) + 8 })
 end
 
 return M

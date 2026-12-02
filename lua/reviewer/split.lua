@@ -10,6 +10,8 @@ local M = { on = nil, tabs = {} } -- tabpage -> { left_win, right_win }
 
 function M.active()
   if M.on == nil then M.on = config.options.layout == "split" end
+  -- a tour has no version before: always inline
+  if core.is_tour(core.step) then return false end
   return M.on
 end
 
@@ -81,6 +83,7 @@ end
 
 -- :Review split — switch between the inline overlay and side by side.
 function M.toggle()
+  if core.is_tour(core.step) then return ui.notify("a tour has no earlier version to show side by side") end
   M.on = not M.active()
   local review = require("reviewer.review")
   local ctx = core.buffers[vim.api.nvim_get_current_buf()]

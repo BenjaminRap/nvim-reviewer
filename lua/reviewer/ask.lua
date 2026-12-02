@@ -171,13 +171,15 @@ function M.file_context(ctx, l1, l2, brief)
   local parts = {
     claude.PROJECT_INTRO,
     "",
-    ("Repository %s. The review covers branch %s compared with %s (%s..%s). Your working directory holds the code at the head of the reviewed branch; you may read other files to answer."):format(p.name, s.branch, s.base_branch, s.base_commit, s.head_ref),
-    ("Current file: %s (%s, +%d −%d)."):format(f.path, explain.STATUS[f.status] or f.status, f.add, f.del),
+    explain.scope(p, s) .. " Your working directory holds the code at the head of the reviewed branch; you may read other files to answer.",
+    s.kind == "tour" and ("Current file: %s (%d lines selected for reading)."):format(f.path, f.add)
+      or ("Current file: %s (%s, +%d −%d)."):format(f.path, explain.STATUS[f.status] or f.status, f.add, f.del),
   }
   if e then parts[#parts + 1] = "Earlier summary of this file: " .. e.summary .. " " .. e.changes end
   if not brief then
     parts[#parts + 1] = ""
-    parts[#parts + 1] = "The whole file with this step's changes (\"+\" added, \"-\" removed with old line number; numbers are new line numbers):"
+    parts[#parts + 1] = s.kind == "tour" and "The whole file (\"+\" marks the lines selected for reading; numbers are line numbers):"
+      or "The whole file with this step's changes (\"+\" added, \"-\" removed with old line number; numbers are new line numbers):"
     parts[#parts + 1] = "```"
     parts[#parts + 1] = diff.listing(ctx.lines, ctx.hunks, 120000)
     parts[#parts + 1] = "```"

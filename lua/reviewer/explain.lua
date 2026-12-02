@@ -128,30 +128,46 @@ end
 
 function M.step_hash(project, step)
   if not step._hash then
-    step._hash = step.base_commit .. ".." .. (git.rev(project, step.head_ref) or "")
+    if step.kind == "tour" then
+      local sel = require("reviewer.core").selection(project, step.id)
+      step._hash = "tour|" .. (sel and sel.hash or "none")
+    else
+      step._hash = step.base_commit .. ".." .. (git.rev(project, step.head_ref) or "")
+    end
   end
   return step._hash
+end
+
+-- What the review is, in one or two sentences, for every prompt.
+function M.scope(project, step)
+  if step.kind == "tour" then
+    local commit = (git.rev(project, step.head_ref) or step.head_ref):sub(1, 12)
+    return ("Repository: %s. This is a guided reading of branch %s at commit %s, not a review of changes: there is no diff. The parts of the code worth reading were selected, and the developer reads them to understand how the project works.%s")
+      :format(project.name, step.branch, commit, (step.focus and step.focus ~= "") and (" The reading focuses on: " .. step.focus .. ".") or "")
+  end
+  return ("Repository: %s. The review covers the changes of branch %s compared with %s (%s..%s)."):format(project.name, step.branch, step.base_branch, step.base_commit, step.head_ref)
 end
 
 -- Shared context: project, step, and the overview when there is one.
 -- links_for: { [path] = true }, the files whose cross-file facts (found by
 -- the overview) are added, so the call does not search for them again.
 function M.step_context(project, step, max_roles, links_for)
+  local tour = step.kind == "tour"
   local lines = {
-    ("Repository: %s. The review covers the changes of branch %s compared with %s (%s..%s)."):format(project.name, step.branch, step.base_branch, step.base_commit, step.head_ref),
+    M.scope(project, step),
     "Your working directory holds the code at the head of the reviewed branch: you may open, search and read any file to understand how the code is used, but do not modify anything.",
   }
   local o = M.overview(project, step)
   if o then
     lines[#lines + 1] = ""
-    lines[#lines + 1] = "Overview of all the changes (written earlier):"
+    lines[#lines + 1] = tour and "Overview of the selected code (written earlier):" or "Overview of all the changes (written earlier):"
     lines[#lines + 1] = o.summary or ""
     if o.flows and #o.flows > 0 then
       lines[#lines + 1] = "Main flows:"
       for _, fl in ipairs(o.flows) do lines[#lines + 1] = "- " .. (fl.name or "") .. ": " .. (fl.description or "") end
     end
     if o.files and #o.files > 0 and max_roles ~= 0 then
-      lines[#lines + 1] = "Role of each changed file:"
+      lines[#lines + 1] = tour and "Role of each selected file:" or "Role of each changed file:"
       for i, fr in ipairs(o.files) do
         if max_roles and i > max_roles then break end
         lines[#lines + 1] = "- " .. (fr.path or "") .. ": " .. (fr.role or "")
@@ -198,14 +214,32 @@ function M.file_section(ctx)
       body = ("Only blocks %s are new or changed since this file was last commented: write comments for these blocks only (the other blocks keep their comments), and write \"summary\" and \"changes\" again for the whole file.\n"):format(table.concat(ctx.reuse.todo, ", ")) .. body
     end
   end
+  local head = ctx.step.kind == "tour" and ("=== FILE %s (%d lines selected)"):format(f.path, f.add)
+    or ("=== FILE %s (%s%s, +%d −%d)"):format(f.path, STATUS[f.status] or f.status, f.old and (" from " .. f.old) or "", f.add, f.del)
   return table.concat({
-    ("=== FILE %s (%s%s, +%d −%d)"):format(f.path, STATUS[f.status] or f.status, f.old and (" from " .. f.old) or "", f.add, f.del),
-    "Commits touching it: " .. table.concat(commits, " | "):sub(1, 1000),
+    head,
+    (ctx.step.kind == "tour" and "Last commits touching it: " or "Commits touching it: ") .. table.concat(commits, " | "):sub(1, 1000),
     body,
   }, "\n")
 end
 
 M.LISTING_HELP = "Each file is shown whole. Each line shows its new line number, then \"+\" for an added line, \"-\" for a removed line (with its old number), or a space for an unchanged line. Every run of changed lines is a block, introduced by \"### B<n>\"."
+M.TOUR_LISTING_HELP = "Each file is shown whole. Each line shows its line number, then \"+\" for a line selected for reading or a space for context. Every run of selected lines is a block, introduced by \"### B<n>\"."
+
+function M.listing_help(step) return step.kind == "tour" and M.TOUR_LISTING_HELP or M.LISTING_HELP end
+
+-- First line of a comment prompt, and what the "changes" field holds.
+function M.intro(step)
+  return step.kind == "tour"
+    and "You explain code to a developer who must understand their team's project deeply, for example to present it and answer questions about it."
+    or "You explain code changes to a developer who is reviewing their team's code and wants to understand it deeply."
+end
+
+function M.changes_hint(step)
+  return step.kind == "tour"
+    and "2-5 sentences: what the selected parts of this file do, why they matter in the project, and what to keep in mind"
+    or "2-5 sentences: what changed in this step, why it matters, what to keep in mind"
+end
 
 M.COMMENT_RULES = table.concat({
   "Rules for comments:",
@@ -255,17 +289,17 @@ end
 
 local function prompt(ctx)
   return table.concat({
-    "You explain code changes to a developer who is reviewing their team's code and wants to understand it deeply.",
+    M.intro(ctx.step),
     "",
     M.step_context(ctx.project, ctx.step, 80, { [ctx.file.path] = true }),
     "",
-    M.LISTING_HELP,
+    M.listing_help(ctx.step),
     "",
     M.file_section(ctx),
     "",
     "Reply with only JSON in this shape:",
     '{"summary": "2-4 sentences: what this file is for in the project and who uses it",',
-    ' "changes": "2-5 sentences: what changed in this step, why it matters, and what a reviewer should keep in mind",',
+    ' "changes": "' .. M.changes_hint(ctx.step) .. '",',
     ' "comments": [{"block": "B1", "line": 42, "text": "..."}]}',
     M.COMMENT_RULES,
     "Put identifiers in backticks.",

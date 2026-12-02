@@ -59,6 +59,9 @@ M.defaults = {
     confirm_prepare = true, -- before preparing: show the files, calls, characters and a cost estimate, and ask
     grade_open_answers = true, -- Claude grades open answers; false = you grade yourself
   },
+  -- Tours (:Review tour): a guided reading of a branch, with no diff. Claude
+  -- picks the parts to read, about this many lines in all.
+  tour = { lines = 3000 },
   show_comments = true, -- Claude's comments above the code
   comments = "inline", -- "inline" (comment boxes and full notes above the code) or "marker" (only signs; keymaps.file.show_comment opens them)
   key_hints = true, -- a bar at the bottom listing the keys of the current review buffer (like lazygit)

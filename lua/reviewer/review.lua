@@ -140,7 +140,7 @@ end
 function M.open_path(step, path, line)
   local f = git.find_file(core.project, step, path)
   if f then return M.open(step, f, line) end
-  ui.notify(path .. " is not changed in " .. step.label, vim.log.levels.WARN)
+  ui.notify(path .. (core.is_tour(step) and " has no part to read in " or " is not changed in ") .. step.label, vim.log.levels.WARN)
 end
 
 local function visible_files(step)
@@ -240,16 +240,19 @@ function M.about()
   local ctx = M.current_ctx()
   if not ctx then return ui.notify("open a reviewed file first", vim.log.levels.WARN) end
   local e = explain.get(ctx)
-  local lines = { "# " .. ctx.file.path, "", ("%s · %s · +%d −%d"):format(ctx.step.label, explain.STATUS[ctx.file.status] or ctx.file.status, ctx.file.add, ctx.file.del), "" }
+  local tour = core.is_tour(ctx.step)
+  local what = tour and ("%s · %d lines selected"):format(ctx.step.label, ctx.file.add)
+    or ("%s · %s · +%d −%d"):format(ctx.step.label, explain.STATUS[ctx.file.status] or ctx.file.status, ctx.file.add, ctx.file.del)
+  local lines = { "# " .. ctx.file.path, "", what, "" }
   if e then
     vim.list_extend(lines, { "## What this file is", "" }); vim.list_extend(lines, ui.wrap(e.summary, config.options.float.text_width or 96))
-    vim.list_extend(lines, { "", "## What changed here", "" }); vim.list_extend(lines, ui.wrap(e.changes, config.options.float.text_width or 96))
+    vim.list_extend(lines, { "", tour and "## What to look at here" or "## What changed here", "" }); vim.list_extend(lines, ui.wrap(e.changes, config.options.float.text_width or 96))
     lines[#lines + 1] = ""
   else
     lines[#lines + 1] = explain.status[explain.key(ctx)] == "pending" and "_Claude is writing the comments…_" or "_No comments yet. Run :Review explain._"
     lines[#lines + 1] = ""
   end
-  lines[#lines + 1] = "## Commits touching it"
+  lines[#lines + 1] = tour and "## Last commits touching it" or "## Commits touching it"
   lines[#lines + 1] = ""
   for _, c in ipairs(git.commits(ctx.project, ctx.step, ctx.file.path)) do
     lines[#lines + 1] = ("- `%s` %s (%s, %s)"):format(c.hash, c.subject, c.author, c.date)

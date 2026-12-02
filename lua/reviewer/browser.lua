@@ -191,7 +191,9 @@ function M.render_buf(buf, force)
       local f = e.file
       local r = core.is_read(f.path)
       push("[" .. (r and sym("read") or sym("unread")) .. "] ")
-      push(f.status .. " ", f.status == "A" and "ReviewerAddSign" or f.status == "D" and "ReviewerDeleteSign" or "ReviewerPartial")
+      if f.status ~= "S" then
+        push(f.status .. " ", f.status == "A" and "ReviewerAddSign" or f.status == "D" and "ReviewerDeleteSign" or "ReviewerPartial")
+      end
       if e.in_group then push("  ") end
       local base = e.in_group and vim.fs.basename(f.path) or e.name
       local ic, ichl = icon(vim.fs.basename(f.path), false)
@@ -203,6 +205,8 @@ function M.render_buf(buf, force)
       end
       if f.old then push("  ← " .. f.old, "ReviewerDim") end
       if f.binary then push("  bin", "ReviewerDim")
+      elseif f.status == "S" then
+        push(("  %d line%s"):format(f.add, f.add > 1 and "s" or ""), "ReviewerAddSign")
       else
         push("  +" .. f.add, "ReviewerAddSign")
         push(" −" .. f.del, "ReviewerDeleteSign")
@@ -230,7 +234,11 @@ function M.render_buf(buf, force)
   end
   info.focus = nil
   if #lines == 0 then
-    lines = { info.view == "reading" and "/0 (no changed file)" or "/0 (no changed file here)" }
+    if core.is_tour(core.step) and #core.files() == 0 then
+      lines = { ("/0 (no parts picked yet: %s has Claude pick the parts to read)"):format(K("prepare") ~= "" and K("prepare") or ":Review prepare") }
+    else
+      lines = { info.view == "reading" and "/0 (no changed file)" or "/0 (no changed file here)" }
+    end
     marks = { { prefix = 3, hls = {} } }
   end
   info.items = items
