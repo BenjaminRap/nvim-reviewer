@@ -425,7 +425,8 @@ show_comments                                *reviewer-option-show_comments*
 comments                                          *reviewer-option-comments*
     `"inline"`: comment boxes above the code, and your notes in full above
     their line. `"marker"`: only a sign (`✦` for a comment, `✎` `?` `!` `✓`
-    for a note), no text in the file; `<leader>rh` opens the comment and notes
+    for a note, both in one sign like `✦✎` when a line has both), no text in
+    the file; `<leader>rh` opens the comment and notes
     in a float, which closes as soon as the cursor moves. `<leader>rc` switches, `<leader>rh` works in either
     mode. `"hover"` is an older name of `"marker"`. Default: `"inline"`.
 

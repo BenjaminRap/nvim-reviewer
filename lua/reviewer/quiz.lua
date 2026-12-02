@@ -331,7 +331,13 @@ end
 function M.answer()
   local _, q = cur()
   if not q or q.type ~= "open" or M.s.result then return end
-  ui.input({ title = "Your answer (skip: next question)", text = M.s.text, height = 14 }, function(text)
+  local header = vim.split(q.prompt or "", "\n")
+  if q.code and q.code ~= "" then
+    vim.list_extend(header, { "", "```" .. (q.codeLang or "") })
+    vim.list_extend(header, vim.split(q.code, "\n"))
+    header[#header + 1] = "```"
+  end
+  ui.input({ title = "Your answer (skip: next question)", header = header, text = M.s.text, height = 14 + #header + 1 }, function(text)
     if M.win and vim.api.nvim_win_is_valid(M.win) then vim.api.nvim_set_current_win(M.win) end
     if text == "skip" then return M.go(1) end
     M.s.text, M.s.dont_know = text, false

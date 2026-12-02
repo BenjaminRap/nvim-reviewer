@@ -192,6 +192,41 @@ describe("notes", function()
     render.draw(buf)
   end)
 
+  it("shows a comment and a note on the same line in one sign", function()
+    local render, config, explain = require("reviewer.render"), require("reviewer.config"), require("reviewer.explain")
+    local buf = vim.api.nvim_get_current_buf()
+    local ctx = require("reviewer.core").buffers[buf]
+    local function block_with(line)
+      for _, h in ipairs(ctx.hunks) do
+        if h.new_count > 0 and line >= h.new_start and line < h.new_start + h.new_count then return h.id end
+      end
+    end
+    local get = explain.get
+    explain.get = function()
+      return { comments = {
+        { block = block_with(2), line = 2, text = "b changed." },
+        { block = block_with(4), line = 4, text = "d is new." },
+      } }
+    end
+    config.options.comments = "marker"
+    render.draw(buf)
+    local signs = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, render.ns, 0, -1, { details = true })) do
+      if m[4].sign_text then
+        local l = m[2] + 1
+        signs[l] = signs[l] or {}
+        table.insert(signs[l], vim.trim(m[4].sign_text))
+      end
+    end
+    expect(vim.tbl_contains(signs[2], "✦")).truthy("a comment alone keeps its sign")
+    expect(vim.tbl_contains(signs[4], "✦✓")).truthy("the comment and the done issue in one sign")
+    expect(vim.tbl_contains(signs[4], "✦")).falsy("no second comment sign")
+    expect(vim.tbl_contains(signs[3], "✎")).truthy("a note alone keeps its sign")
+    explain.get = get
+    config.options.comments = "inline"
+    render.draw(buf)
+  end)
+
   it("keeps the kind of a note written with the old ? prefix", function()
     local notes, core = require("reviewer.notes"), require("reviewer.core")
     local st = require("reviewer.state").get(core.project)

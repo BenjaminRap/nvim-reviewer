@@ -79,4 +79,29 @@ describe("quiz", function()
     expect(quiz.s.items[quiz.s.pos].id).equal("s-q2")
     quiz.close()
   end)
+
+  it("shows the question above the answer box and sends only the answer", function()
+    local core, quiz, config, claude = require("reviewer.core"), require("reviewer.quiz"), require("reviewer.config"), require("reviewer.claude")
+    local id = core.step.id
+    vim.fn.writefile({ vim.json.encode({ id = id, title = "t", ref = "origin/feature", questions = {
+      { id = "h-q1", level = 1, type = "open", prompt = "Why is b 20?", code = "const b = 20", codeLang = "ts", reference = "because", refs = {} },
+    } }) }, core.quiz_file(id))
+    quiz.reload()
+    local run, sent = claude.run, nil
+    claude.run = function(prompt) sent = prompt end
+    config.options.ai.grade_open_answers = true
+    quiz.open_question(id, "h-q1")
+    quiz.answer()
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    expect(lines[1]).equal("Why is b 20?")
+    expect(lines[4]).equal("const b = 20")
+    expect(lines[#lines]).equal("")
+    vim.api.nvim_buf_set_lines(0, -2, -1, false, { "It was changed", "on purpose" })
+    vim.cmd("stopinsert")
+    fx.press("<CR>")
+    claude.run = run
+    expect(quiz.s.text).equal("It was changed\non purpose")
+    expect(sent).contains('"""It was changed\non purpose"""')
+    quiz.close()
+  end)
 end)

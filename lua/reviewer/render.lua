@@ -289,32 +289,42 @@ function M.draw(buf)
           vim.api.nvim_buf_set_extmark(buf, M.ns, row(a.line), 0, { virt_lines = vl, virt_lines_above = a.above, priority = 20 })
         end
       end
-      for line in pairs(ctx.comment_at) do
-        -- only a sign: the show_comment key opens the comment. It wins over the
-        -- "+" of an added line when the sign column has room for one sign only.
-        vim.api.nvim_buf_set_extmark(buf, M.ns, row(line), 0, {
-          sign_text = sym("comment"), sign_hl_group = "ReviewerCommentTitle", priority = 30,
-        })
-      end
     end
   end
 
   -- Your notes, on the line they were written on (the first line of a note
   -- about selected lines): in full above it with inline comments, as a sign
-  -- with markers (the show_comment key opens them).
+  -- with markers (the show_comment key opens them). On a line with one of
+  -- Claude's comments too, one sign shows both ("✦✎"): a sign column with
+  -- room for one sign would otherwise hide the comment.
   local notes = require("reviewer.notes")
   local blines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local comment_lines = ctx.comment_at or {}
+  local shared = {} -- lines whose comment is shown in a note's sign
   for _, n in ipairs(notes.of_file(ctx.file.path, ctx.step)) do
     local a, b = notes.resolve(n, blines)
     local kind = notes.kind(n)
     local mark = n.done and "✓" or sym(kind == "note" and "note" or kind)
     local hl = n.done and "ReviewerDim" or ({ note = "ReviewerNote", question = "ReviewerPartial", issue = "ReviewerBad" })[kind]
     if config.options.comments == "marker" then
+      local both = sym("comment") .. mark
+      if comment_lines[a] and not shared[a] and vim.fn.strdisplaywidth(both) <= 2 then
+        mark, shared[a] = both, true
+      end
       vim.api.nvim_buf_set_extmark(buf, M.ns, row(a), 0, { sign_text = mark, sign_hl_group = hl, priority = 40 })
     else
       local extra = (b > a and (" (" .. a .. "-" .. b .. ")") or "")
         .. (n.answer and ("  · answered: " .. require("reviewer.keys").label(config.options.keymaps.file.show_comment)) or "")
       above(row(a), mark, hl, n.text, extra, hl)
+    end
+  end
+  for line in pairs(comment_lines) do
+    -- only a sign: the show_comment key opens the comment. It wins over the
+    -- "+" of an added line when the sign column has room for one sign only.
+    if not shared[line] then
+      vim.api.nvim_buf_set_extmark(buf, M.ns, row(line), 0, {
+        sign_text = sym("comment"), sign_hl_group = "ReviewerCommentTitle", priority = 30,
+      })
     end
   end
 

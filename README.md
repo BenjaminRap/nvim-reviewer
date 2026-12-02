@@ -242,7 +242,7 @@ require("reviewer").setup({
     grade_open_answers = true,  -- false: you grade open answers yourself
   },
   show_comments = true,         -- Claude's comments above the code
-  comments = "inline",          -- or "marker": only a sign for comments and notes, <leader>rh opens them
+  comments = "inline",          -- or "marker": only a sign for comments and notes (✦✎ for both), <leader>rh opens them
   key_hints = true,             -- the key bar at the bottom
   key_bar = { hide = {}, show = {} }, -- per buffer: { browser = { "open", "parent" } }
   inline_changes = true,        -- changed words drawn stronger inside a changed line

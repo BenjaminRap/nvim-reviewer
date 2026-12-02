@@ -78,20 +78,22 @@ function M.input(opts, on_submit)
   vim.bo[buf].buftype = "nofile"
   M.input_bufs[buf] = true
   vim.api.nvim_create_autocmd("BufWipeout", { buffer = buf, once = true, callback = function() M.input_bufs[buf] = nil end })
-  if opts.header then
-    vim.api.nvim_buf_set_lines(buf, 0, -1, false, opts.header)
-  end
-  local start = opts.header and #opts.header or 0
-  if opts.text and opts.text ~= "" then
-    vim.api.nvim_buf_set_lines(buf, start, -1, false, vim.split(opts.text, "\n"))
-  elseif opts.header then
-    vim.api.nvim_buf_set_lines(buf, start, -1, false, { "" })
+  -- the header (e.g. the question answered) ends with a rule; the text starts after it
+  local header = opts.header and vim.list_extend(vim.deepcopy(opts.header), { string.rep("─", 40) }) or {}
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, header)
+  local start = #header
+  vim.api.nvim_buf_set_lines(buf, start, -1, false, opts.text and opts.text ~= "" and vim.split(opts.text, "\n") or { "" })
+  local ns = vim.api.nvim_create_namespace("reviewer_input")
+  local text_mark = vim.api.nvim_buf_set_extmark(buf, ns, start, 0, { right_gravity = false })
+  if start > 0 then
+    vim.api.nvim_buf_set_extmark(buf, ns, start - 1, 0, { end_col = #header[start], hl_group = "FloatBorder" })
   end
   local done = false
   local function submit()
     if done then return end
     done = true
-    local lines = vim.api.nvim_buf_get_lines(buf, start, -1, false)
+    local row = vim.api.nvim_buf_get_extmark_by_id(buf, ns, text_mark, {})[1] or start
+    local lines = vim.api.nvim_buf_get_lines(buf, row, -1, false)
     pcall(vim.api.nvim_win_close, win, true)
     vim.cmd("stopinsert")
     local text = vim.trim(table.concat(lines, "\n"))
